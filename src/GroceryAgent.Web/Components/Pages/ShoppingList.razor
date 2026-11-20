@@ -1,0 +1,196 @@
+@page "/shopping-list"
+
+<PageTitle>Grocery Agent - Shopping List</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="mt-6">
+    <MudText Typo="Typo.h6" Class="mb-4">Personal Grocery Agent</MudText>
+
+    @if (_state == UIState.Input)
+    {
+        <MudPaper Class="pa-6" Elevation="2">
+            <MudTextField
+                @bind-Value="_listText"
+                Label="Shopping list"
+                HelperText="Enter one item per line"
+                Multiline
+                FullWidth
+                Margin="Margin.Dense"
+                Class="mb-4" />
+
+            <select @bind="_selectedStore" class="form-select mb-3" style="width:100%;">
+                <option value="Whole Foods">Whole Foods</option>
+                <option value="Walmart">Walmart</option>
+                <option value="Target">Target</option>
+            </select>
+
+            <MudButton
+                Variant="Variant.Filled"
+                Color="Color.Primary"
+                FullWidth
+                Disabled="_isLoading || string.IsNullOrWhiteSpace(_listText)"
+                OnClick="HandleFindItems">
+                <span>Find &amp; Add to Cart</span>
+            </MudButton>
+
+            @if (!string.IsNullOrEmpty(_errorMessage))
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">
+                    @_errorMessage
+                </MudAlert>
+            }
+        </MudPaper>
+    }
+    else if (_state == UIState.Results)
+    {
+        <MudPaper Class="pa-6" Elevation="2">
+            <MudText Typo="Typo.h6" GutterBottom="true">Matched Items</MudText>
+
+            @foreach (var item in _matchedItems)
+            {
+                <MudPaper Elevation="1" Class="mb-3 pa-3">
+                    <MudText Typo="Typo.subtitle1">@item.MatchedProductName</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Requested: @item.Query</MudText>
+                    <MudText Typo="Typo.h6">@item.Price.ToString("C")</MudText>
+                </MudPaper>
+            }
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.h6">Total: @_cartTotal.ToString("C")</MudText>
+            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="HandleReject">Reject</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="HandleApprove">Approve</MudButton>
+        </MudPaper>
+    }
+    else if (_state == UIState.Loading)
+    {
+        <MudPaper Class="pa-12" Elevation="2">
+            <MudProgressCircular Size="Size.Large" Color="Color.Primary" Indeterminate="true" />
+            <MudText Typo="Typo.h6" Class="mt-4">Finding items...</MudText>
+        </MudPaper>
+    }
+    else if (_state == UIState.Error)
+    {
+        <MudPaper Class="pa-6" Elevation="2">
+            <MudAlert Severity="Severity.Error">
+                <h3>Something went wrong</h3>
+                <p>@_errorMessage</p>
+            </MudAlert>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Reset">Try Again</MudButton>
+        </MudPaper>
+    }
+</MudContainer>
+
+@code {
+    private UIState _state = UIState.Input;
+    private string _listText = string.Empty;
+    private string _selectedStore = "Whole Foods";
+    private string _errorMessage = string.Empty;
+    private bool _isLoading;
+    private decimal _cartTotal;
+    private List<ItemMatch> _matchedItems = new();
+
+    private enum UIState
+    {
+        Input,
+        Loading,
+        Results,
+        Error
+    }
+
+    private async Task HandleFindItems()
+    {
+        _errorMessage = string.Empty;
+        _isLoading = true;
+        _state = UIState.Loading;
+
+        try
+        {
+            var items = _listText
+                .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(i => !string.IsNullOrWhiteSpace(i))
+                .ToArray();
+
+            if (items.Length == 0)
+            {
+                _errorMessage = "Please enter at least one item.";
+                _state = UIState.Input;
+                return;
+            }
+
+            await Task.Delay(1500);
+            var response = BuildMockResponse(items);
+
+            _matchedItems = response.AddedItems;
+            _cartTotal = response.Total;
+            _state = UIState.Results;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            _state = UIState.Error;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void HandleApprove()
+    {
+        _state = UIState.Input;
+        _listText = string.Empty;
+        _matchedItems = new();
+        _cartTotal = 0;
+    }
+
+    private void HandleReject()
+    {
+        _state = UIState.Input;
+        _matchedItems = new();
+        _cartTotal = 0;
+    }
+
+    private void Reset()
+    {
+        _state = UIState.Input;
+        _errorMessage = string.Empty;
+        _matchedItems = new();
+        _cartTotal = 0;
+    }
+
+    private CartResponse BuildMockResponse(string[] items)
+    {
+        var random = new Random();
+        var matches = new List<ItemMatch>();
+        decimal total = 0;
+
+        foreach (var item in items)
+        {
+            var inStock = random.NextDouble() > 0.1;
+            var confidence = (float)(0.75 + random.NextDouble() * 0.25);
+            var price = Math.Round((decimal)(random.NextDouble() * 10 + 2), 2);
+
+            if (inStock)
+            {
+                total += price;
+            }
+
+            matches.Add(new ItemMatch
+            {
+                Query = item,
+                MatchedProductId = $"wf-{Guid.NewGuid():N}[..8]",
+                MatchedProductName = $"Whole Foods {item.Trim().ToLowerInvariant()}",
+                Price = price,
+                Confidence = confidence,
+                InStock = inStock
+            });
+        }
+
+        return new CartResponse
+        {
+            AddedItems = matches,
+            Total = Math.Round(total, 2),
+            ApprovalRequired = true,
+            SessionId = Guid.NewGuid().ToString("N")[..12]
+        };
+    }
+}
