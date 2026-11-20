@@ -1,0 +1,92 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.Web", "src\GroceryAgent.Web\GroceryAgent.Web.csproj", "{ADA4D8C1-82F6-42CC-84EB-9D729AD3580E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.Api", "src\GroceryAgent.Api\GroceryAgent.Api.csproj", "{94271A5A-1C21-42D6-BB6F-1244DB93AD4F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.Agent", "src\GroceryAgent.Agent\GroceryAgent.Agent.csproj", "{9E861862-D3DF-43EE-8EF2-F71F9C40B8E3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.StoreAdapters", "src\GroceryAgent.StoreAdapters\GroceryAgent.StoreAdapters.csproj", "{C5B29641-65E4-45D9-9A37-419FF7AD2734}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.Playwright", "src\GroceryAgent.Playwright\GroceryAgent.Playwright.csproj", "{8407AC66-1D64-4208-804B-1F383CCA1E63}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.Data", "src\GroceryAgent.Data\GroceryAgent.Data.csproj", "{E37A30A1-34AF-4D2F-9783-034DC6BF6241}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.Contracts", "src\GroceryAgent.Contracts\GroceryAgent.Contracts.csproj", "{DA933595-7453-4C44-9D95-341990FD2753}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{9A499872-0B38-4505-99AB-2C6C5C89A2D4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.UnitTests", "tests\GroceryAgent.UnitTests\GroceryAgent.UnitTests.csproj", "{FC02CA55-D9BE-442C-830E-43465D430EFE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.IntegrationTests", "tests\GroceryAgent.IntegrationTests\GroceryAgent.IntegrationTests.csproj", "{DCF6AC5D-EE92-4928-B1A1-02B0667339B6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GroceryAgent.PlaywrightTests", "tests\GroceryAgent.PlaywrightTests\GroceryAgent.PlaywrightTests.csproj", "{59EAE1D4-E935-46DB-932E-C709A0CF5A7B}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{ADA4D8C1-82F6-42CC-84EB-9D729AD3580E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ADA4D8C1-82F6-42CC-84EB-9D729AD3580E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ADA4D8C1-82F6-42CC-84EB-9D729AD3580E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ADA4D8C1-82F6-42CC-84EB-9D729AD3580E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{94271A5A-1C21-42D6-BB6F-1244DB93AD4F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{94271A5A-1C21-42D6-BB6F-1244DB93AD4F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{94271A5A-1C21-42D6-BB6F-1244DB93AD4F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{94271A5A-1C21-42D6-BB6F-1244DB93AD4F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9E861862-D3DF-43EE-8EF2-F71F9C40B8E3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9E861862-D3DF-43EE-8EF2-F71F9C40B8E3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9E861862-D3DF-43EE-8EF2-F71F9C40B8E3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9E861862-D3DF-43EE-8EF2-F71F9C40B8E3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C5B29641-65E4-45D9-9A37-419FF7AD2734}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C5B29641-65E4-45D9-9A37-419FF7AD2734}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C5B29641-65E4-45D9-9A37-419FF7AD2734}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C5B29641-65E4-45D9-9A37-419FF7AD2734}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8407AC66-1D64-4208-804B-1F383CCA1E63}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8407AC66-1D64-4208-804B-1F383CCA1E63}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8407AC66-1D64-4208-804B-1F383CCA1E63}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8407AC66-1D64-4208-804B-1F383CCA1E63}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E37A30A1-34AF-4D2F-9783-034DC6BF6241}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E37A30A1-34AF-4D2F-9783-034DC6BF6241}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E37A30A1-34AF-4D2F-9783-034DC6BF6241}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E37A30A1-34AF-4D2F-9783-034DC6BF6241}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DA933595-7453-4C44-9D95-341990FD2753}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DA933595-7453-4C44-9D95-341990FD2753}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DA933595-7453-4C44-9D95-341990FD2753}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DA933595-7453-4C44-9D95-341990FD2753}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FC02CA55-D9BE-442C-830E-43465D430EFE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FC02CA55-D9BE-442C-830E-43465D430EFE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FC02CA55-D9BE-442C-830E-43465D430EFE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FC02CA55-D9BE-442C-830E-43465D430EFE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DCF6AC5D-EE92-4928-B1A1-02B0667339B6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DCF6AC5D-EE92-4928-B1A1-02B0667339B6}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DCF6AC5D-EE92-4928-B1A1-02B0667339B6}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DCF6AC5D-EE92-4928-B1A1-02B0667339B6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{59EAE1D4-E935-46DB-932E-C709A0CF5A7B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{59EAE1D4-E935-46DB-932E-C709A0CF5A7B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{59EAE1D4-E935-46DB-932E-C709A0CF5A7B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{59EAE1D4-E935-46DB-932E-C709A0CF5A7B}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{ADA4D8C1-82F6-42CC-84EB-9D729AD3580E} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{94271A5A-1C21-42D6-BB6F-1244DB93AD4F} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{9E861862-D3DF-43EE-8EF2-F71F9C40B8E3} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{C5B29641-65E4-45D9-9A37-419FF7AD2734} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{8407AC66-1D64-4208-804B-1F383CCA1E63} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{E37A30A1-34AF-4D2F-9783-034DC6BF6241} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{DA933595-7453-4C44-9D95-341990FD2753} = {20F00C50-CA78-41C1-BBAA-FAF2516EBDDE}
+		{FC02CA55-D9BE-442C-830E-43465D430EFE} = {9A499872-0B38-4505-99AB-2C6C5C89A2D4}
+		{DCF6AC5D-EE92-4928-B1A1-02B0667339B6} = {9A499872-0B38-4505-99AB-2C6C5C89A2D4}
+		{59EAE1D4-E935-46DB-932E-C709A0CF5A7B} = {9A499872-0B38-4505-99AB-2C6C5C89A2D4}
+	EndGlobalSection
+EndGlobal
