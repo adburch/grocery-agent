@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/GroceryAgent.Agent/GroceryAgent.Agent.csproj" />
+    <ProjectReference Include="../../src/GroceryAgent.Contracts/GroceryAgent.Contracts.csproj" />
     <PackageReference Include="coverlet.collector" Version="10.1.1">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

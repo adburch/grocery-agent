@@ -13,6 +13,9 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// Register application services
+builder.Services.AddScoped<GroceryAgent.Agent.ShoppingListService>();
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.

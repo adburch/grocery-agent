@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../GroceryAgent.Contracts/GroceryAgent.Contracts.csproj" />
     <PackageReference Include="Microsoft.SemanticKernel" Version="1.82.0" />
   </ItemGroup>
 
