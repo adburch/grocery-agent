@@ -38,10 +38,11 @@
                 <Button x:Name="CancelButton" Content="Cancel" FontSize="14" 
                         Padding="15,8" Background="#FF5252" Foreground="White" 
                         BorderThickness="0" Cursor="Hand" Click="CancelButton_Click" 
-                        Margin="0,0,10,0"/>
+                        IsCancel="True" Margin="0,0,10,0"/>
                 <Button x:Name="LoginButton" Content="Log In" FontSize="14" 
                         Padding="15,8" Background="#2196F3" Foreground="White" 
-                        BorderThickness="0" Cursor="Hand" Click="LoginButton_Click"/>
+                        BorderThickness="0" Cursor="Hand" Click="LoginButton_Click"
+                        IsDefault="True"/>
             </StackPanel>
         </StackPanel>
     </Grid>
