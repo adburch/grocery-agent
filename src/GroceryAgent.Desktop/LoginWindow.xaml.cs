@@ -74,9 +74,11 @@ public partial class LoginWindow : Window, INotifyPropertyChanged
             DialogResult = true;
             Close();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            StatusMessage = $"Login failed: {ex.Message}";
+            // Do not display exception details to the user — they may contain
+            // sensitive information (e.g., connection strings, internal URLs).
+            StatusMessage = "Login failed. Please check your credentials and try again.";
             LoginButton.IsEnabled = true;
         }
     }

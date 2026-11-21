@@ -15,7 +15,7 @@
                 @bind-Value="_listText"
                 Label="Shopping list"
                 HelperText="Enter one item per line (e.g., milk, eggs, bananas)"
-                Multiline
+                Multiline="true"
                 FullWidth
                 Margin="Margin.Dense"
                 Class="mb-4" />
@@ -157,9 +157,11 @@
             _cartTotal = response.Total;
             _state = UIState.Results;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _errorMessage = ex.Message;
+            // Do not display exception details to the user — they may contain
+            // sensitive information.
+            _errorMessage = "An unexpected error occurred. Please try again.";
             _state = UIState.Error;
         }
         finally

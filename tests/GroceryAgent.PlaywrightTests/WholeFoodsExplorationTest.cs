@@ -33,7 +33,7 @@ public class WholeFoodsExplorationTest
         Console.WriteLine($"First 2000 chars:\n{bodyText.Substring(0, Math.Min(2000, bodyText.Length))}");
 
         // Try to evaluate JS to find product cards
-        var productData = await page.EvaluateAsync<string>(@"
+        var productData = await page.EvaluateAsync<JsonElement>(@"
             () => {
                 const cards = document.querySelectorAll('[data-card-context-json]');
                 const results = [];
@@ -53,7 +53,7 @@ public class WholeFoodsExplorationTest
                 return results;
             }
         ");
-        Console.WriteLine($"Product data from JS eval: {productData}");
+        Console.WriteLine($"Product data from JS eval: {productData.GetRawText()}");
 
         // Try to find product titles by looking at h2, h3, or specific text patterns
         var headings = page.Locator("h1, h2, h3, h4, h5, h6");

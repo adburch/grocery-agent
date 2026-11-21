@@ -554,11 +554,11 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (!_page?.IsClosed ?? false)
+        if (_page is not null && !_page.IsClosed)
         {
             try { await _page.CloseAsync(); } catch { }
         }
-        if (_browser?.IsConnected ?? false)
+        if (_browser is not null && _browser.IsConnected)
         {
             try { await _browser.CloseAsync(); } catch { }
         }

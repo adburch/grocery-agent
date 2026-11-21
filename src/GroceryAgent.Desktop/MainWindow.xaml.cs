@@ -144,9 +144,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             InputBorder.Visibility = Visibility.Collapsed;
             ResultsBorder.Visibility = Visibility.Visible;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            ShowError(ex.Message);
+            // Do not display exception details to the user — they may contain
+            // sensitive information.
+            ShowError("An unexpected error occurred. Please try again.");
         }
         finally
         {
@@ -181,9 +183,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             }
             CartTotal = response.Total;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            ShowError(ex.Message);
+            ShowError("An unexpected error occurred. Please try again.");
         }
         finally
         {

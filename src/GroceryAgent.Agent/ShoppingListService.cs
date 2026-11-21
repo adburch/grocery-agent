@@ -19,15 +19,14 @@ public class ShoppingListService
 
     public CartResponse BuildMockResponse(string[] items, string store = "Whole Foods")
     {
-        var random = new Random();
         var matches = new List<ItemMatch>();
         decimal total = 0;
 
         foreach (var item in items)
         {
-            var inStock = random.NextDouble() > 0.1;
-            var confidence = (float)(0.75 + random.NextDouble() * 0.25);
-            var price = Math.Round((decimal)(random.NextDouble() * 10 + 2), 2);
+            var inStock = Random.Shared.NextDouble() > 0.1;
+            var confidence = (float)(0.75 + Random.Shared.NextDouble() * 0.25);
+            var price = Math.Round((decimal)(Random.Shared.NextDouble() * 10 + 2), 2);
 
             if (inStock)
             {
