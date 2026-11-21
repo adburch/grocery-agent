@@ -322,7 +322,7 @@ https://dotnet.microsoft.com/download
 
 Recommended:
 
-.NET 9 SDK or current LTS version
+.NET 11 SDK
 
 Verify:
 

@@ -100,9 +100,11 @@ However, **add-to-cart requires a store login** for both. Direct product detail 
 - [x] User sees matched items with prices and can approve or reject
 - [x] Cart total is displayed before approval
 - [x] No checkout occurs without user approval
-- [x] Solution builds with 0 errors
-- [x] All 57 unit tests pass
+- [x] Solution builds with 0 errors on .NET 11
+- [x] All 64 unit tests pass on .NET 11
 
 ---
 
-**Remaining work:** Store add-to-cart with credentials → 3 (NIM) → 6 → 7 → 8
+**Remaining work:** Store add-to-cart with credentials → NVIDIA NIM integration → API endpoint → SQLite data layer → security/secrets.
+
+**Target framework:** .NET 11 (upgraded from .NET 9 per current dotnet.microsoft.com release)
