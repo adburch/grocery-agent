@@ -15,7 +15,7 @@ builder.Services.AddRazorComponents()
 
 // Register application services
 builder.Services.AddScoped<GroceryAgent.Agent.ShoppingListService>();
-builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapter, GroceryAgent.StoreAdapters.DummyStoreAdapter>();
+builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapter, GroceryAgent.StoreAdapters.WholeFoodsAdapter>();
 builder.Services.AddScoped<GroceryAgent.Agent.AgentOrchestrator>();
 
 var app = builder.Build();

@@ -48,12 +48,14 @@
 ## 4. Whole Foods Store Adapter (Playwright-based)
 
 - [x] Implement `IStoreAdapter` interface in `GroceryAgent.Contracts`
-- [ ] Create `WholeFoodsAdapter` in `GroceryAgent.StoreAdapters` using Microsoft.Playwright
+- [x] Create `WholeFoodsAdapter` in `GroceryAgent.StoreAdapters` using Microsoft.Playwright
 - [x] Create `DummyStoreAdapter` as a test double implementing `IStoreAdapter`
-- [ ] Implement browser launch, login persistence, navigation to Whole Foods
-- [ ] Implement product search on Whole Foods website
-- [ ] Implement product selection and add-to-cart
-- [ ] Implement cart summary retrieval
+- [x] Implement browser launch, navigation to Whole Foods
+- [x] Implement product search on Whole Foods website (works without login)
+- [ ] Implement product selection and add-to-cart (requires login - limitation discovered)
+- [x] Implement cart summary retrieval
+
+**Key finding:** Whole Foods browsing/search works without login at `https://www.wholefoodsmarket.com/alm/storefront?almBrandId=...&text={query}`. Product names and prices are visible on the search results page. However, **add-to-cart requires a Whole Foods/Amazon login**. Direct product detail pages return 403. This means the prototype can search and display products, but cannot complete the add-to-cart flow without credentials.
 
 ## 5. Item Matching & Selection Logic
 
@@ -88,15 +90,15 @@
 
 - [x] User can enter a natural language shopping list (e.g., "milk, eggs, bananas, almond butter")
 - [x] User selects Whole Foods as the store
-- [x] Agent searches store for each item and adds the best match to the cart (using DummyStoreAdapter)
+- [x] Agent searches store for each item and adds the best match to the cart (using DummyStoreAdapter; WholeFoodsAdapter searches but add-to-cart requires login)
 - [x] User sees matched items with prices and can approve or reject
 - [x] Cart total is displayed before approval
 - [x] No checkout occurs without user approval
 - [x] Solution builds with 0 errors
-- [x] All 50 unit tests pass
+- [x] All 57 unit tests pass
 
 ---
 
-**Remaining work:** Whole Foods Playwright adapter, NVIDIA NIM integration, API endpoint, SQLite data layer, security/secrets.
+**Remaining work:** Whole Foods add-to-cart (requires login), NVIDIA NIM integration, API endpoint, SQLite data layer, security/secrets.
 
-**Order of implementation (remaining):** 4 (WholeFoodsAdapter) → 3 (NIM) → 6 → 7 → 8
+**Order of implementation (remaining):** Whole Foods add-to-cart with credentials → 3 (NIM) → 6 → 7 → 8

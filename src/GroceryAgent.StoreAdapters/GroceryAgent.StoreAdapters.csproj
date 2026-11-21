@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../GroceryAgent.Contracts/GroceryAgent.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Playwright" Version="1.65.1" />
   </ItemGroup>
 
 </Project>
