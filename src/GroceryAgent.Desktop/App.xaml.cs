@@ -37,9 +37,6 @@ public partial class App : Application
             })
             .ConfigureServices((context, services) =>
             {
-                services.AddScoped<ShoppingListService>();
-                services.AddScoped<AgentOrchestrator>();
-
                 // Bind credentials from configuration. Example user-secrets keys:
                 //   StoreCredentials:WholeFoods:Username
                 //   StoreCredentials:WholeFoods:Password
@@ -56,8 +53,12 @@ public partial class App : Application
                     .GetSection("NVIDIA:NIM")
                     .Get<NimSettings>() ?? new NimSettings();
 
-                // Register the AI service. The API key never reaches store adapters.
+                services.AddScoped<ShoppingListService>();
                 services.AddScoped<IAiService>(sp => new NimAiService(NimSettings));
+                services.AddScoped<AgentOrchestrator>(sp =>
+                    new AgentOrchestrator(
+                        sp.GetRequiredService<IStoreAdapterResolver>(),
+                        sp.GetRequiredService<IAiService>()));
 
                 // Register each store adapter individually so the resolver can hand
                 // the right one to the UI and the AI orchestrator. Credentials are

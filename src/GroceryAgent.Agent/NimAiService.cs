@@ -1,6 +1,5 @@
 using GroceryAgent.Contracts;
 using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace GroceryAgent.Agent;
 
@@ -11,7 +10,6 @@ namespace GroceryAgent.Agent;
 public class NimAiService : IAiService
 {
     private readonly NimSettings _settings;
-    private readonly IChatCompletionService? _chatService;
     private readonly Kernel? _kernel;
 
     public NimAiService(NimSettings settings)
@@ -29,17 +27,15 @@ public class NimAiService : IAiService
                 apiKey: _settings.ApiKey);
 
             _kernel = builder.Build();
-            _chatService = _kernel.GetRequiredService<IChatCompletionService>();
         }
     }
 
-    public bool IsConfigured => _chatService is not null && !string.IsNullOrEmpty(_settings.ApiKey);
+    public bool IsConfigured => _kernel is not null && !string.IsNullOrEmpty(_settings.ApiKey);
 
     public async Task<List<string>> ParseShoppingItemsAsync(string userInput)
     {
-        if (_chatService is null || _kernel is null)
+        if (_kernel is null)
         {
-            // Fall back to simple line splitting when AI is not configured.
             return userInput
                 .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(i => !string.IsNullOrWhiteSpace(i))
@@ -65,11 +61,109 @@ public class NimAiService : IAiService
         }
         catch
         {
-            // On any AI failure, fall back to simple parsing so the app keeps working.
             return userInput
                 .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(i => !string.IsNullOrWhiteSpace(i))
                 .ToList();
         }
+    }
+
+    public async Task<ProductSelection?> SelectBestProductAsync(
+        string query,
+        int desiredQuantity,
+        List<Product> candidates,
+        Product? deterministicBestMatch)
+    {
+        if (_kernel is null || candidates.Count == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            // Build a sanitized candidate list for the AI — only safe fields.
+            var candidateList = string.Join("\n", candidates.Select((p, i) =>
+                $"{i + 1}. {p.Name} — ${p.Price:F2} — {(p.InStock ? "In stock" : "Out of stock")}"));
+
+            var deterministicHint = deterministicBestMatch is not null
+                ? $"The scoring algorithm's best match is: {deterministicBestMatch.Name} (${deterministicBestMatch.Price:F2}). You may agree or disagree."
+                : "The scoring algorithm found no clear best match.";
+
+            var prompt = $"You are a grocery shopping assistant helping a user select the best product.\n\n" +
+                $"User wants: \"{query}\"\n" +
+                $"Desired quantity: {desiredQuantity}\n\n" +
+                $"Available products:\n{candidateList}\n\n" +
+                $"{deterministicHint}\n\n" +
+                $"Instructions:\n" +
+                $"1. Choose the single best product from the list above that matches what the user wants.\n" +
+                $"2. Consider whether the desired quantity ({desiredQuantity}) is reasonable for this product type.\n" +
+                $"   - For example, 50 gallons of milk is unreasonable; 1 gallon is normal.\n" +
+                $"   - If the quantity seems excessive, suggest a more reasonable default.\n" +
+                $"3. If no product is suitable, say \"NONE\".\n" +
+                $"4. Respond with exactly this format:\n" +
+                $"   SELECT: <product name from the list>\n" +
+                $"   QUANTITY: <number>\n" +
+                $"   REASONING: <brief explanation>";
+
+            var response = await _kernel.InvokePromptAsync(prompt);
+            var text = response.ToString() ?? string.Empty;
+
+            return ParseProductSelection(text, candidates);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private ProductSelection? ParseProductSelection(string response, List<Product> candidates)
+    {
+        var lines = response.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        string? selectedName = null;
+        int quantity = 1;
+        string? reasoning = null;
+
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("SELECT:", StringComparison.OrdinalIgnoreCase))
+            {
+                selectedName = line.Substring("SELECT:".Length).Trim();
+            }
+            else if (line.StartsWith("QUANTITY:", StringComparison.OrdinalIgnoreCase))
+            {
+                var qtyText = line.Substring("QUANTITY:".Length).Trim();
+                if (int.TryParse(qtyText, out var qty) && qty > 0)
+                {
+                    quantity = qty;
+                }
+            }
+            else if (line.StartsWith("REASONING:", StringComparison.OrdinalIgnoreCase))
+            {
+                reasoning = line.Substring("REASONING:".Length).Trim();
+            }
+        }
+
+        if (string.IsNullOrEmpty(selectedName) || selectedName.Equals("NONE", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var matched = candidates.FirstOrDefault(c =>
+            c.Name.Equals(selectedName, StringComparison.OrdinalIgnoreCase));
+
+        if (matched is null)
+        {
+            return null;
+        }
+
+        return new ProductSelection
+        {
+            ProductId = matched.ProductId,
+            ProductName = matched.Name,
+            Quantity = quantity,
+            Reasoning = reasoning,
+            IsAiSelected = true
+        };
     }
 }

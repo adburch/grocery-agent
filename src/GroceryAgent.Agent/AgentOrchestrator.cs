@@ -5,10 +5,12 @@ namespace GroceryAgent.Agent;
 public class AgentOrchestrator
 {
     private readonly IStoreAdapterResolver _storeAdapterResolver;
+    private readonly IAiService? _aiService;
 
-    public AgentOrchestrator(IStoreAdapterResolver storeAdapterResolver)
+    public AgentOrchestrator(IStoreAdapterResolver storeAdapterResolver, IAiService? aiService = null)
     {
         _storeAdapterResolver = storeAdapterResolver;
+        _aiService = aiService;
     }
 
     public async Task<CartResponse> ProcessShoppingListAsync(string[] items, string store)
@@ -23,7 +25,7 @@ public class AgentOrchestrator
             matchedItems.Add(itemMatch);
             if (itemMatch.InStock && itemMatch.Price > 0)
             {
-                total += itemMatch.Price;
+                total += itemMatch.Price * itemMatch.Quantity;
             }
         }
 
@@ -61,7 +63,7 @@ public class AgentOrchestrator
             matchedItems.Add(retried);
             if (retried.InStock && retried.Price > 0)
             {
-                total += retried.Price;
+                total += retried.Price * retried.Quantity;
             }
         }
 
@@ -86,10 +88,10 @@ public class AgentOrchestrator
             };
         }
 
-        // Step 2: Select the best match
-        var bestMatch = SelectBestMatch(itemQuery, searchResult.Products);
+        // Step 2: Get deterministic best match as input to the AI
+        var deterministicBestMatch = SelectBestMatch(itemQuery, searchResult.Products);
 
-        if (bestMatch is null || !bestMatch.InStock)
+        if (deterministicBestMatch is null || !deterministicBestMatch.InStock)
         {
             return new ItemMatch
             {
@@ -102,36 +104,59 @@ public class AgentOrchestrator
             };
         }
 
-        // Step 3: Add to cart
-        var cartResult = await adapter.AddToCartAsync(bestMatch.ProductId, 1);
+        // Step 3: Let the AI select the best product (with quantity validation)
+        // The deterministic match is passed as context/hint, but the AI decides.
+        var desiredQuantity = 1; // Default quantity; could be enhanced with quantity parsing later
+        ProductSelection? aiSelection = null;
+
+        if (_aiService is not null && _aiService.IsConfigured)
+        {
+            aiSelection = await _aiService.SelectBestProductAsync(
+                itemQuery,
+                desiredQuantity,
+                searchResult.Products,
+                deterministicBestMatch);
+        }
+
+        // Step 4: Use AI selection if available, otherwise fall back to deterministic
+        var selectedProduct = aiSelection is not null
+            ? searchResult.Products.FirstOrDefault(p => p.ProductId == aiSelection.ProductId) ?? deterministicBestMatch
+            : deterministicBestMatch;
+
+        var selectedQuantity = aiSelection?.Quantity ?? 1;
+
+        // Step 5: Add to cart with AI-validated quantity
+        var cartResult = await adapter.AddToCartAsync(selectedProduct.ProductId, selectedQuantity);
 
         if (!cartResult.Success)
         {
             return new ItemMatch
             {
                 Query = itemQuery,
-                MatchedProductId = bestMatch.ProductId,
-                MatchedProductName = bestMatch.Name,
-                Price = bestMatch.Price,
+                MatchedProductId = selectedProduct.ProductId,
+                MatchedProductName = selectedProduct.Name,
+                Price = selectedProduct.Price,
                 Confidence = 0,
-                InStock = false
+                InStock = false,
+                Quantity = selectedQuantity
             };
         }
 
         return new ItemMatch
         {
             Query = itemQuery,
-            MatchedProductId = bestMatch.ProductId,
-            MatchedProductName = bestMatch.Name,
-            Price = bestMatch.Price,
-            Confidence = CalculateConfidence(itemQuery, bestMatch),
-            InStock = true
+            MatchedProductId = selectedProduct.ProductId,
+            MatchedProductName = selectedProduct.Name,
+            Price = selectedProduct.Price,
+            Confidence = CalculateConfidence(itemQuery, selectedProduct),
+            InStock = true,
+            Quantity = selectedQuantity
         };
     }
 
     private async Task<CartResponse> BuildCartResponseAsync(IStoreAdapter adapter, List<ItemMatch> matchedItems, decimal total)
     {
-        // Step 4: Get final cart summary
+        // Step 6: Get final cart summary
         var cartSummary = await adapter.GetCartAsync();
 
         return new CartResponse
@@ -146,6 +171,7 @@ public class AgentOrchestrator
     /// <summary>
     /// Selects the best matching product from search results using scoring logic.
     /// Prefers exact name matches, then category matches, then highest confidence by name similarity.
+    /// This result is passed to the AI as context/hint for final selection.
     /// </summary>
     private Product? SelectBestMatch(string query, List<Product> products)
     {

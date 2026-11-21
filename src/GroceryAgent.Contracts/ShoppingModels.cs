@@ -15,6 +15,16 @@ public class ItemMatch
     public decimal Price { get; set; }
     public float Confidence { get; set; }
     public bool InStock { get; set; } = true;
+    public int Quantity { get; set; } = 1;
+}
+
+public record ProductSelection
+{
+    public string ProductId { get; init; } = string.Empty;
+    public string ProductName { get; init; } = string.Empty;
+    public int Quantity { get; init; } = 1;
+    public string? Reasoning { get; init; }
+    public bool IsAiSelected { get; init; }
 }
 
 public record CartResponse

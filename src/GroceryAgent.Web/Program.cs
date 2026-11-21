@@ -1,4 +1,5 @@
 using GroceryAgent.Contracts;
+using GroceryAgent.Web;
 using GroceryAgent.Web.Components;
 using Serilog;
 
@@ -33,7 +34,16 @@ builder.Services.AddScoped<GroceryAgent.Agent.ShoppingListService>();
 builder.Services.AddScoped<IAiService>(sp => new GroceryAgent.Agent.NimAiService(nimSettings));
 builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapter>(sp =>
     new GroceryAgent.StoreAdapters.WholeFoodsAdapter(storeCredentials.WholeFoods));
-builder.Services.AddScoped<GroceryAgent.Agent.AgentOrchestrator>();
+
+// Simple resolver for the web app (only Whole Foods adapter available)
+builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapterResolver>(sp =>
+    new WebStoreAdapterResolver(
+        sp.GetRequiredService<GroceryAgent.Contracts.IStoreAdapter>()));
+
+builder.Services.AddScoped<GroceryAgent.Agent.AgentOrchestrator>(sp =>
+    new GroceryAgent.Agent.AgentOrchestrator(
+        sp.GetRequiredService<GroceryAgent.Contracts.IStoreAdapterResolver>(),
+        sp.GetRequiredService<IAiService>()));
 
 var app = builder.Build();
 
