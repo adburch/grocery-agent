@@ -45,17 +45,23 @@
 - [ ] Integrate NVIDIA NIM for intent parsing (use Microsoft.SemanticKernel)
 - [x] Implement human approval gate: cart is populated but **not** checked out until user confirms
 
-## 4. Whole Foods Store Adapter (Playwright-based)
+## 4. Store Adapters (Playwright-based)
 
 - [x] Implement `IStoreAdapter` interface in `GroceryAgent.Contracts`
 - [x] Create `WholeFoodsAdapter` in `GroceryAgent.StoreAdapters` using Microsoft.Playwright
+- [x] Create `GiantEagleAdapter` in `GroceryAgent.StoreAdapters` using Microsoft.Playwright
 - [x] Create `DummyStoreAdapter` as a test double implementing `IStoreAdapter`
-- [x] Implement browser launch, navigation to Whole Foods
+- [x] Implement browser launch, navigation to Whole Foods and Giant Eagle
 - [x] Implement product search on Whole Foods website (works without login)
-- [ ] Implement product selection and add-to-cart (requires login - limitation discovered)
+- [x] Implement product search on Giant Eagle website (works without login)
+- [ ] Implement product selection and add-to-cart (requires login - limitation discovered for both stores)
 - [x] Implement cart summary retrieval
 
-**Key finding:** Whole Foods browsing/search works without login at `https://www.wholefoodsmarket.com/alm/storefront?almBrandId=...&text={query}`. Product names and prices are visible on the search results page. However, **add-to-cart requires a Whole Foods/Amazon login**. Direct product detail pages return 403. This means the prototype can search and display products, but cannot complete the add-to-cart flow without credentials.
+**Key finding:** Both Whole Foods and Giant Eagle browsing/search works without login.
+- Whole Foods: `https://www.wholefoodsmarket.com/alm/storefront?almBrandId=...&text={query}`
+- Giant Eagle: `https://www.gianteagle.com/grocery/search?q={query}`
+Product names and prices are visible on search results pages for both stores.
+However, **add-to-cart requires a store login** for both. Direct product detail pages return 403 on Whole Foods. This means the prototype can search and display products, but cannot complete the add-to-cart flow without credentials.
 
 ## 5. Item Matching & Selection Logic
 
@@ -89,8 +95,8 @@
 ## 9. Definition of Done
 
 - [x] User can enter a natural language shopping list (e.g., "milk, eggs, bananas, almond butter")
-- [x] User selects Whole Foods as the store
-- [x] Agent searches store for each item and adds the best match to the cart (using DummyStoreAdapter; WholeFoodsAdapter searches but add-to-cart requires login)
+- [x] User selects a store (Whole Foods, Giant Eagle, Walmart, Target, Costco, Instacart)
+- [x] Agent searches store for each item and adds the best match to the cart (using DummyStoreAdapter for full add-to-cart; WholeFoodsAdapter/GiantEagleAdapter search but add-to-cart requires login)
 - [x] User sees matched items with prices and can approve or reject
 - [x] Cart total is displayed before approval
 - [x] No checkout occurs without user approval
@@ -99,6 +105,4 @@
 
 ---
 
-**Remaining work:** Whole Foods add-to-cart (requires login), NVIDIA NIM integration, API endpoint, SQLite data layer, security/secrets.
-
-**Order of implementation (remaining):** Whole Foods add-to-cart with credentials → 3 (NIM) → 6 → 7 → 8
+**Remaining work:** Store add-to-cart with credentials → 3 (NIM) → 6 → 7 → 8
