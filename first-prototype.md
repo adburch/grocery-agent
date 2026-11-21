@@ -1,37 +1,39 @@
 # First Prototype Task List
 
-**Goal:** A minimal vertical slice where a user enters a natural language shopping list, selects Whole Foods as the store, and the agent finds matching items, chooses suitable ones, and adds them to the cart — with human approval before checkout.
+**Goal:** A minimal vertical slice where a user enters a natural language shopping list, selects a store, and the agent finds matching items, chooses suitable ones, and adds them to the cart — with human approval before checkout.
 
 **Scope:** Phase 1 of the architecture plan (Shopping List Builder + Store Search), limited to a single store (Whole Foods) and the add-to-cart flow.
+
+**UI:** Local desktop app using native WPF with XAML (switched from Blazor WebView due to WebView2 SDK dependency issues)
 
 ---
 
 ## 1. Project Setup & Infrastructure
 
-- [x] Create `GroceryAgent.Web` Blazor Server project with a simple shopping list input page
-- [ ] Create `GroceryAgent.Api` project with a `/api/shopping` endpoint to receive the list and store selection
+- [x] Create `GroceryAgent.Web` Blazor Server project (kept for reference, not used in prototype)
+- [x] Create `GroceryAgent.Desktop` WPF project with native XAML UI
 - [x] Create `GroceryAgent.Contracts` with shared DTOs:
   - `ShoppingListRequest` (items: string[], store: string)
   - `ItemMatch` (query: string, matchedProductId: string, matchedProductName: string, price: decimal, confidence: float)
   - `CartResponse` (addedItems: ItemMatch[], total: decimal, approvalRequired: bool)
 - [x] Add `StoreModels` to Contracts: `Product`, `SearchResult`, `CartItem`, `CartSummary`, `CartResult`
 - [x] Add `IStoreAdapter` interface to Contracts
-- [x] Configure Serilog logging in Web project
+- [x] Configure Serilog logging
 - [x] Add `GroceryAgent.Agent` project as the orchestration layer
 - [x] Add `GroceryAgent.StoreAdapters` project
 
-## 2. User Interface (Blazor)
+## 2. Desktop User Interface (WPF + XAML)
 
-- [x] Build a page with:
+- [x] Create `GroceryAgent.Desktop` WPF project
+- [x] Build shopping list input page:
   - Text area for natural language shopping list items (one per line)
   - Store dropdown (pre-selected: Whole Foods)
   - "Find & Add to Cart" button
-- [x] Display results:
+- [x] Build results page:
   - Matched items with store product name, price, and confidence score
   - Cart total estimate
   - "Approve & Proceed to Checkout" / "Reject" buttons
 - [x] Show loading/error states during agent processing
-- [x] Wire page to `AgentOrchestrator` via DI (replaces mock data)
 
 ## 3. Agent Orchestrator
 
@@ -82,13 +84,15 @@ However, **add-to-cart requires a store login** for both. Direct product detail 
 - [x] Unit tests for dummy store adapter (`DummyStoreAdapterTests` - 15 tests)
 - [x] Unit tests for agent orchestrator (`AgentOrchestratorTests` - 15 tests)
 - [x] Unit tests for item matching/scoring logic (covered in `AgentOrchestratorTests`)
+- [x] Unit tests for Whole Foods adapter (`WholeFoodsAdapterTests` - 7 tests)
+- [x] Unit tests for Giant Eagle adapter (`GiantEagleAdapterTests` - 7 tests)
 - [ ] Unit tests for NIM response parsing
 - [ ] Integration tests for API endpoint
 - [ ] Playwright tests for Whole Foods adapter
 
 ## 8. Security & Compliance
 
-- [ ] Store NIM API key and Whole Foods credentials via `dotnet user-secrets`
+- [ ] Store NIM API key and store credentials via `dotnet user-secrets`
 - [x] Enforce human approval gate: no checkout without explicit user confirmation (`ApprovalRequired = true`)
 - [ ] Log all agent actions for auditability
 
@@ -102,9 +106,12 @@ However, **add-to-cart requires a store login** for both. Direct product detail 
 - [x] No checkout occurs without user approval
 - [x] Solution builds with 0 errors on .NET 11
 - [x] All 64 unit tests pass on .NET 11
+- [x] Desktop app launches and displays Shopping List UI (WPF native XAML)
 
 ---
 
 **Remaining work:** Store add-to-cart with credentials → NVIDIA NIM integration → API endpoint → SQLite data layer → security/secrets.
 
 **Target framework:** .NET 11 (upgraded from .NET 9 per current dotnet.microsoft.com release)
+
+**UI Framework:** WPF with native XAML (Blazor WebView attempted but WebView2 SDK dependency `Microsoft.Windows.SDK.NET` not available)
