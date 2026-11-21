@@ -21,3 +21,12 @@ trace/
 
 # Serilog logs
 Logs/
+
+# Secrets / auth (never commit credentials or session state)
+*.secrets.json
+appsettings.Secrets.json
+secrets.json
+auth/
+*.pfx
+*.pem
+*.key

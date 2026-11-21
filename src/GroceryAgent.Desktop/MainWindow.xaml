@@ -39,13 +39,8 @@
 
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,15">
                     <TextBlock Text="Store:" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <ComboBox x:Name="StoreComboBox" Width="200" FontSize="14">
-                        <ComboBoxItem Content="Whole Foods" IsSelected="True"/>
-                        <ComboBoxItem Content="Walmart"/>
-                        <ComboBoxItem Content="Target"/>
-                        <ComboBoxItem Content="Costco"/>
-                        <ComboBoxItem Content="Instacart"/>
-                    </ComboBox>
+                    <ComboBox x:Name="StoreComboBox" Width="200" FontSize="14" SelectionChanged="StoreComboBox_SelectionChanged"/>
+                    <TextBlock x:Name="StoreLoginStatus" FontSize="11" Foreground="#666666" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <Button x:Name="FindItemsButton"

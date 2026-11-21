@@ -13,7 +13,26 @@ public class AgentOrchestratorTests
 
     public AgentOrchestratorTests()
     {
-        _orchestrator = new AgentOrchestrator(_adapter);
+        var resolver = new TestStoreAdapterResolver(_adapter);
+        _orchestrator = new AgentOrchestrator(resolver);
+    }
+
+    private sealed class TestStoreAdapterResolver : IStoreAdapterResolver
+    {
+        private readonly DummyStoreAdapter _adapter;
+
+        public TestStoreAdapterResolver(DummyStoreAdapter adapter)
+        {
+            _adapter = adapter;
+        }
+
+        public IEnumerable<string> GetStoreNames() => new[] { "Dummy Store" };
+
+        public IStoreAdapter GetAdapter(string storeName) => _adapter;
+
+        public bool RequiresLogin(string storeName) => false;
+
+        public bool HasSavedSession(string storeName) => false;
     }
 
     [Fact]

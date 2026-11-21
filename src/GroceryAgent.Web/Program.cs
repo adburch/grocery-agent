@@ -1,7 +1,16 @@
+using GroceryAgent.Contracts;
 using GroceryAgent.Web.Components;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Load store credentials from user-secrets (development) or environment variables
+// (production). They are bound here and injected only into the store-adapter layer,
+// never into the AI orchestrator.
+builder.Configuration.AddUserSecrets<Program>();
+var storeCredentials = builder.Configuration
+    .GetSection("StoreCredentials")
+    .Get<StoreCredentials>() ?? new StoreCredentials();
 
 // Configure Serilog
 builder.Host.UseSerilog((context, services, configuration) => configuration
@@ -15,7 +24,8 @@ builder.Services.AddRazorComponents()
 
 // Register application services
 builder.Services.AddScoped<GroceryAgent.Agent.ShoppingListService>();
-builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapter, GroceryAgent.StoreAdapters.WholeFoodsAdapter>();
+builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapter>(sp =>
+    new GroceryAgent.StoreAdapters.WholeFoodsAdapter(storeCredentials.WholeFoods));
 builder.Services.AddScoped<GroceryAgent.Agent.AgentOrchestrator>();
 
 var app = builder.Build();

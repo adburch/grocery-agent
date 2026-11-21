@@ -8,6 +8,10 @@ public class DummyStoreAdapter : IStoreAdapter
 
     public string StoreName => DummyStoreProducts.StoreName;
 
+    public bool RequiresLogin => false;
+
+    public Task LoginAsync() => Task.CompletedTask;
+
     public Task<SearchResult> SearchAsync(string query)
     {
         if (string.IsNullOrWhiteSpace(query))

@@ -1,14 +1,11 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using Microsoft.Extensions.DependencyInjection;
 using GroceryAgent.Agent;
 using GroceryAgent.Contracts;
-using GroceryAgent.StoreAdapters;
 
 namespace GroceryAgent.Desktop;
 
@@ -16,11 +13,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 {
     private readonly AgentOrchestrator _orchestrator;
     private readonly ShoppingListService _shoppingListService;
-    private readonly IStoreAdapter _storeAdapter;
+    private readonly IStoreAdapterResolver _storeAdapterResolver;
 
     private string _errorMessage = string.Empty;
     private decimal _cartTotal;
     private ObservableCollection<ItemMatch> _matchedItems = new();
+    private string _selectedStore = "Dummy Store";
+    private IStoreAdapter _currentAdapter = null!;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -49,9 +48,65 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var app = (App)Application.Current;
         _orchestrator = app.Services.GetRequiredService<AgentOrchestrator>();
         _shoppingListService = app.Services.GetRequiredService<ShoppingListService>();
-        _storeAdapter = app.Services.GetRequiredService<IStoreAdapter>();
+        _storeAdapterResolver = app.Services.GetRequiredService<IStoreAdapterResolver>();
 
         ItemsList.ItemsSource = MatchedItems;
+
+        PopulateStoreDropdown();
+    }
+
+    private void PopulateStoreDropdown()
+    {
+        StoreComboBox.Items.Clear();
+        foreach (var storeName in _storeAdapterResolver.GetStoreNames())
+        {
+            StoreComboBox.Items.Add(storeName);
+        }
+
+        // Default to the first store that doesn't require login, or the first store
+        var firstStore = _storeAdapterResolver.GetStoreNames().First();
+        StoreComboBox.SelectedItem = firstStore;
+        _selectedStore = firstStore;
+        _currentAdapter = _storeAdapterResolver.GetAdapter(firstStore);
+        UpdateLoginStatus();
+    }
+
+    private void StoreComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (StoreComboBox.SelectedItem is not string selectedStore)
+            return;
+
+        _selectedStore = selectedStore;
+        _currentAdapter = _storeAdapterResolver.GetAdapter(selectedStore);
+        StoreHeaderText.Text = $"Add items to your cart at {selectedStore}";
+        UpdateLoginStatus();
+
+        // If this store requires login and has no saved session, prompt now
+        if (_storeAdapterResolver.RequiresLogin(selectedStore) &&
+            !_storeAdapterResolver.HasSavedSession(selectedStore))
+        {
+            PromptForLogin(selectedStore);
+        }
+    }
+
+    private void UpdateLoginStatus()
+    {
+        var requiresLogin = _storeAdapterResolver.RequiresLogin(_selectedStore);
+        var hasSession = _storeAdapterResolver.HasSavedSession(_selectedStore);
+
+        StoreLoginStatus.Text = !requiresLogin
+            ? "(no login needed)"
+            : hasSession ? "(session saved)" : "(login required)";
+    }
+
+    private async void PromptForLogin(string storeName)
+    {
+        var loginDialog = new LoginWindow(storeName);
+        if (loginDialog.ShowDialog() == true)
+        {
+            // LoginWindow already attempted authentication and saved the session.
+            UpdateLoginStatus();
+        }
     }
 
     private async void FindItemsButton_Click(object sender, RoutedEventArgs e)
@@ -69,10 +124,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 return;
             }
 
-            var store = ((ComboBoxItem)StoreComboBox.SelectedItem)!.Content as string ?? "Whole Foods";
-            StoreHeaderText.Text = $"Add items to your cart at {store}";
+            // If store requires login and no session, block until logged in
+            if (_storeAdapterResolver.RequiresLogin(_selectedStore) &&
+                !_storeAdapterResolver.HasSavedSession(_selectedStore))
+            {
+                ShowError($"Please log in to {_selectedStore} first.");
+                return;
+            }
 
-            var response = await _orchestrator.ProcessShoppingListAsync(items, store);
+            var response = await _orchestrator.ProcessShoppingListAsync(items, _selectedStore);
 
             MatchedItems.Clear();
             foreach (var item in response.AddedItems)
@@ -96,7 +156,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void ApproveButton_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show($"Cart approved for ${CartTotal:C}!\nItems will be checked out at {((ComboBoxItem)StoreComboBox.SelectedItem)!.Content}.",
+        MessageBox.Show($"Cart approved for ${CartTotal:C}!\nItems will be checked out at {_selectedStore}.",
             "Cart Approved", MessageBoxButton.OK, MessageBoxImage.Information);
 
         ResetForm();

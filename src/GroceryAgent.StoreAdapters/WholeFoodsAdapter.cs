@@ -1,5 +1,7 @@
+using System.IO;
 using System.Text.RegularExpressions;
 using GroceryAgent.Contracts;
+using GroceryAgent.StoreAdapters.Auth;
 using Microsoft.Playwright;
 
 namespace GroceryAgent.StoreAdapters;
@@ -13,8 +15,20 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
     private readonly string _baseUrl = "https://www.wholefoodsmarket.com";
     private readonly string _almBrandId = "VUZHIFdob2xlIEZvb2Rz"; // base64 for "Whole Foods Market"
     private bool _initialized;
+    private readonly WholeFoodsCredentials? _credentials;
+
+    public WholeFoodsAdapter() : this(null) { }
+
+    public WholeFoodsAdapter(WholeFoodsCredentials? credentials)
+    {
+        _credentials = credentials;
+    }
 
     public string StoreName => _storeName;
+
+    public bool RequiresLogin => true;
+
+    public Task LoginAsync() => EnsureAuthenticatedAsync();
 
     private async Task EnsureInitializedAsync()
     {
@@ -26,13 +40,98 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
             Headless = true
         });
 
-        var context = await _browser.NewContextAsync(new BrowserNewContextOptions
+        var contextOptions = new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 1280, Height = 720 }
-        });
+        };
+
+        // Reuse a previously saved authenticated session so the password is not
+        // re-entered on every run. Credentials never leave this adapter layer.
+        var storageState = StorageStateHelper.LoadStorageState(_credentials?.StorageStatePath);
+        if (storageState is not null)
+        {
+            contextOptions.StorageStatePath = storageState.StorageStatePath;
+        }
+
+        var context = await _browser.NewContextAsync(contextOptions);
         _page = await context.NewPageAsync();
 
         _initialized = true;
+    }
+
+    /// <summary>
+    /// Best-effort authentication using configured credentials. The AI orchestrator
+    /// never sees the username or password; they are only used here inside the
+    /// store-adapter layer. If a storage-state session is already active, nothing
+    /// is done.
+    /// </summary>
+    private async Task EnsureAuthenticatedAsync(WholeFoodsCredentials? credentialsOverride = null)
+    {
+        var creds = credentialsOverride ?? _credentials;
+
+        if (creds is null ||
+            (string.IsNullOrEmpty(creds.Username) && string.IsNullOrEmpty(creds.Password)))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(creds.StorageStatePath) &&
+            File.Exists(creds.StorageStatePath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (_page is null) return;
+
+            await _page.GotoAsync($"{_baseUrl}/signin", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+
+            var email = _page.Locator("input[type='email'], input[name='email'], input[id*='email' i]").First;
+            var password = _page.Locator("input[type='password'], input[name='password'], input[id*='password' i]").First;
+
+            if (await email.CountAsync() > 0 && await password.CountAsync() > 0)
+            {
+                await email.FillAsync(creds.Username!);
+                await password.FillAsync(creds.Password!);
+
+                var submit = _page.Locator("button:has-text('Sign in'), button[type='submit'], input[type='submit']").First;
+                if (await submit.CountAsync() > 0)
+                {
+                    await submit.ClickAsync();
+                    await _page.WaitForTimeoutAsync(2000);
+                }
+
+                // Save the session so the password isn't needed again.
+                if (!string.IsNullOrEmpty(creds.StorageStatePath))
+                {
+                    var context = _page.Context;
+                    if (context is not null)
+                    {
+                        await StorageStateHelper.SaveStorageStateAsync(context, creds.StorageStatePath);
+                    }
+                }
+            }
+        }
+        catch { /* best-effort only; AddToCartAsync surfaces a clear error if needed */ }
+    }
+
+    /// <summary>
+    /// One-time login with credentials provided at runtime (e.g., from the login dialog).
+    /// The password is not stored — only the resulting browser session is saved.
+    /// </summary>
+    public async Task LoginWithCredentialsAsync(string username, string password)
+    {
+        await EnsureInitializedAsync();
+
+        var tempCreds = new WholeFoodsCredentials
+        {
+            Username = username,
+            Password = password,
+            StorageStatePath = _credentials?.StorageStatePath
+        };
+
+        await EnsureAuthenticatedAsync(tempCreds);
     }
 
     public async Task<SearchResult> SearchAsync(string query)
@@ -243,6 +342,7 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
         }
 
         await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {

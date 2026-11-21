@@ -1,0 +1,48 @@
+<Window x:Class="GroceryAgent.Desktop.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        Title="Store Login"
+        Height="300"
+        Width="400"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize">
+    <Grid Margin="30">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="{Binding StoreName, StringFormat='Log in to {0}'}" 
+                   FontSize="18" FontWeight="Bold" Margin="0,0,0,20"/>
+
+        <StackPanel Grid.Row="1">
+            <TextBlock Text="Username or email" FontSize="13" Margin="0,0,0,6"/>
+            <TextBox x:Name="UsernameTextBox" FontSize="14" Padding="8" 
+                     Margin="0,0,0,16" BorderBrush="#CCCCCC" BorderThickness="1"/>
+
+            <TextBlock Text="Password" FontSize="13" Margin="0,0,0,6"/>
+            <PasswordBox x:Name="PasswordBox" FontSize="14" Padding="8" 
+                         Margin="0,0,0,20" BorderBrush="#CCCCCC" BorderThickness="1"/>
+
+            <TextBlock x:Name="HintText" FontSize="11" Foreground="#666666" 
+                       TextWrapping="Wrap" Margin="0,0,0,20">
+                Your credentials are used only to log in to this store's website.
+                They are never sent to the AI model.
+            </TextBlock>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" Content="Cancel" FontSize="14" 
+                        Padding="15,8" Background="#FF5252" Foreground="White" 
+                        BorderThickness="0" Cursor="Hand" Click="CancelButton_Click" 
+                        Margin="0,0,10,0"/>
+                <Button x:Name="LoginButton" Content="Log In" FontSize="14" 
+                        Padding="15,8" Background="#2196F3" Foreground="White" 
+                        BorderThickness="0" Cursor="Hand" Click="LoginButton_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</Window>

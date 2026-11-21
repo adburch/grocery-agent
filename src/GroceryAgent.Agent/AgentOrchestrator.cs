@@ -4,15 +4,16 @@ namespace GroceryAgent.Agent;
 
 public class AgentOrchestrator
 {
-    private readonly IStoreAdapter _storeAdapter;
+    private readonly IStoreAdapterResolver _storeAdapterResolver;
 
-    public AgentOrchestrator(IStoreAdapter storeAdapter)
+    public AgentOrchestrator(IStoreAdapterResolver storeAdapterResolver)
     {
-        _storeAdapter = storeAdapter;
+        _storeAdapterResolver = storeAdapterResolver;
     }
 
     public async Task<CartResponse> ProcessShoppingListAsync(string[] items, string store)
     {
+        var adapter = _storeAdapterResolver.GetAdapter(store);
         var matchedItems = new List<ItemMatch>();
         decimal total = 0;
 
@@ -20,7 +21,7 @@ public class AgentOrchestrator
         {
 
             // Step 1: Search the store for this item
-            var searchResult = await _storeAdapter.SearchAsync(itemQuery);
+            var searchResult = await adapter.SearchAsync(itemQuery);
 
             if (searchResult.Products.Count == 0)
             {
@@ -54,7 +55,7 @@ public class AgentOrchestrator
             }
 
             // Step 3: Add to cart
-            var cartResult = await _storeAdapter.AddToCartAsync(bestMatch.ProductId, 1);
+            var cartResult = await adapter.AddToCartAsync(bestMatch.ProductId, 1);
 
             if (!cartResult.Success)
             {
@@ -84,7 +85,7 @@ public class AgentOrchestrator
         }
 
         // Step 4: Get final cart summary
-        var cartSummary = await _storeAdapter.GetCartAsync();
+        var cartSummary = await adapter.GetCartAsync();
 
         return new CartResponse
         {
