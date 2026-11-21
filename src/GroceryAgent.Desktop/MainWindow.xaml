@@ -71,9 +71,11 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
-                                        <TextBlock Text="{Binding MatchedProductName}" FontSize="14" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Query}" FontSize="12" Foreground="#666666" Margin="0,2,0,0"/>
-                                        <TextBlock Text="{Binding Price, StringFormat=C}" FontSize="14" FontWeight="Bold" Foreground="#4CAF50" Margin="0,4,0,0"/>
+                                        <TextBlock Text="Your item:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
+                                        <TextBlock Text="{Binding Query}" FontSize="13" Foreground="#333333" Margin="0,0,0,6"/>
+                                        <TextBlock Text="Store match:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
+                                        <TextBlock Text="{Binding MatchedProductName}" FontSize="14" FontWeight="SemiBold" Foreground="#212121"/>
+                                        <TextBlock Text="{Binding Price, StringFormat=C}" FontSize="14" FontWeight="Bold" Foreground="#4CAF50" Margin="0,6,0,0"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
                                         <TextBlock Text="{Binding Confidence}" FontSize="12" Foreground="#2196F3" FontWeight="Bold"/>
