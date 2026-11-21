@@ -6,14 +6,15 @@ public record ShoppingListRequest
     public string Store { get; init; } = string.Empty;
 }
 
-public record ItemMatch
+public class ItemMatch
 {
-    public string Query { get; init; } = string.Empty;
-    public string MatchedProductId { get; init; } = string.Empty;
-    public string MatchedProductName { get; init; } = string.Empty;
-    public decimal Price { get; init; }
-    public float Confidence { get; init; }
-    public bool InStock { get; init; } = true;
+    public string Query { get; set; } = string.Empty;
+    public string? Feedback { get; set; }
+    public string MatchedProductId { get; set; } = string.Empty;
+    public string MatchedProductName { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public float Confidence { get; set; }
+    public bool InStock { get; set; } = true;
 }
 
 public record CartResponse

@@ -162,6 +162,35 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ResetForm();
     }
 
+    private async void RetryButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetLoading(true);
+        ErrorBorder.Visibility = Visibility.Collapsed;
+
+        try
+        {
+            // Capture current feedback from each item before retrying
+            var itemsWithFeedback = MatchedItems.ToList();
+
+            var response = await _orchestrator.RetryWithFeedbackAsync(itemsWithFeedback, _selectedStore);
+
+            MatchedItems.Clear();
+            foreach (var item in response.AddedItems)
+            {
+                MatchedItems.Add(item);
+            }
+            CartTotal = response.Total;
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            SetLoading(false);
+        }
+    }
+
     private void RejectButton_Click(object sender, RoutedEventArgs e)
     {
         ResetForm();

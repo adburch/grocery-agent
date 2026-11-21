@@ -19,71 +19,118 @@ public class AgentOrchestrator
 
         foreach (var itemQuery in items)
         {
-
-            // Step 1: Search the store for this item
-            var searchResult = await adapter.SearchAsync(itemQuery);
-
-            if (searchResult.Products.Count == 0)
+            var itemMatch = await ProcessSingleItemAsync(adapter, itemQuery);
+            matchedItems.Add(itemMatch);
+            if (itemMatch.InStock && itemMatch.Price > 0)
             {
-                matchedItems.Add(new ItemMatch
-                {
-                    Query = itemQuery,
-                    MatchedProductId = string.Empty,
-                    MatchedProductName = "Not found",
-                    Price = 0,
-                    Confidence = 0,
-                    InStock = false
-                });
-                continue;
+                total += itemMatch.Price;
             }
+        }
 
-            // Step 2: Select the best match
-            var bestMatch = SelectBestMatch(itemQuery, searchResult.Products);
+        return await BuildCartResponseAsync(adapter, matchedItems, total);
+    }
 
-            if (bestMatch is null || !bestMatch.InStock)
+    /// <summary>
+    /// Retries items using user-provided feedback. The feedback text is appended
+    /// to the original search query before re-searching. The cart is cleared and
+    /// rebuilt from scratch.
+    /// </summary>
+    public async Task<CartResponse> RetryWithFeedbackAsync(List<ItemMatch> itemsWithFeedback, string store)
+    {
+        var adapter = _storeAdapterResolver.GetAdapter(store);
+
+        // Clear the previous cart so we rebuild from scratch
+        await adapter.ClearCartAsync();
+
+        var matchedItems = new List<ItemMatch>();
+        decimal total = 0;
+
+        foreach (var itemMatch in itemsWithFeedback)
+        {
+            // Build the retry query: original query + user feedback
+            var retryQuery = string.IsNullOrWhiteSpace(itemMatch.Feedback)
+                ? itemMatch.Query
+                : $"{itemMatch.Query} {itemMatch.Feedback.Trim()}";
+
+            var retried = await ProcessSingleItemAsync(adapter, retryQuery);
+
+            // Preserve the original query and feedback on the result
+            retried.Query = itemMatch.Query;
+            retried.Feedback = itemMatch.Feedback;
+
+            matchedItems.Add(retried);
+            if (retried.InStock && retried.Price > 0)
             {
-                matchedItems.Add(new ItemMatch
-                {
-                    Query = itemQuery,
-                    MatchedProductId = string.Empty,
-                    MatchedProductName = "Out of stock",
-                    Price = 0,
-                    Confidence = 0,
-                    InStock = false
-                });
-                continue;
+                total += retried.Price;
             }
+        }
 
-            // Step 3: Add to cart
-            var cartResult = await adapter.AddToCartAsync(bestMatch.ProductId, 1);
+        return await BuildCartResponseAsync(adapter, matchedItems, total);
+    }
 
-            if (!cartResult.Success)
+    private async Task<ItemMatch> ProcessSingleItemAsync(IStoreAdapter adapter, string itemQuery)
+    {
+        // Step 1: Search the store for this item
+        var searchResult = await adapter.SearchAsync(itemQuery);
+
+        if (searchResult.Products.Count == 0)
+        {
+            return new ItemMatch
             {
-                matchedItems.Add(new ItemMatch
-                {
-                    Query = itemQuery,
-                    MatchedProductId = bestMatch.ProductId,
-                    MatchedProductName = bestMatch.Name,
-                    Price = bestMatch.Price,
-                    Confidence = 0,
-                    InStock = false
-                });
-                continue;
-            }
+                Query = itemQuery,
+                MatchedProductId = string.Empty,
+                MatchedProductName = "Not found",
+                Price = 0,
+                Confidence = 0,
+                InStock = false
+            };
+        }
 
-            total += bestMatch.Price;
+        // Step 2: Select the best match
+        var bestMatch = SelectBestMatch(itemQuery, searchResult.Products);
 
-            matchedItems.Add(new ItemMatch
+        if (bestMatch is null || !bestMatch.InStock)
+        {
+            return new ItemMatch
+            {
+                Query = itemQuery,
+                MatchedProductId = string.Empty,
+                MatchedProductName = "Out of stock",
+                Price = 0,
+                Confidence = 0,
+                InStock = false
+            };
+        }
+
+        // Step 3: Add to cart
+        var cartResult = await adapter.AddToCartAsync(bestMatch.ProductId, 1);
+
+        if (!cartResult.Success)
+        {
+            return new ItemMatch
             {
                 Query = itemQuery,
                 MatchedProductId = bestMatch.ProductId,
                 MatchedProductName = bestMatch.Name,
                 Price = bestMatch.Price,
-                Confidence = CalculateConfidence(itemQuery, bestMatch),
-                InStock = true
-            });
+                Confidence = 0,
+                InStock = false
+            };
         }
 
+        return new ItemMatch
+        {
+            Query = itemQuery,
+            MatchedProductId = bestMatch.ProductId,
+            MatchedProductName = bestMatch.Name,
+            Price = bestMatch.Price,
+            Confidence = CalculateConfidence(itemQuery, bestMatch),
+            InStock = true
+        };
+    }
+
+    private async Task<CartResponse> BuildCartResponseAsync(IStoreAdapter adapter, List<ItemMatch> matchedItems, decimal total)
+    {
         // Step 4: Get final cart summary
         var cartSummary = await adapter.GetCartAsync();
 

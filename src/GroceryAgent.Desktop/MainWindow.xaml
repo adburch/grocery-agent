@@ -76,6 +76,10 @@
                                         <TextBlock Text="Store match:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
                                         <TextBlock Text="{Binding MatchedProductName}" FontSize="14" FontWeight="SemiBold" Foreground="#212121"/>
                                         <TextBlock Text="{Binding Price, StringFormat=C}" FontSize="14" FontWeight="Bold" Foreground="#4CAF50" Margin="0,6,0,0"/>
+                                        <TextBlock Text="Feedback (optional):" FontSize="11" Foreground="#999999" Margin="0,8,0,2"/>
+                                        <TextBox Text="{Binding Feedback, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" FontSize="12"
+                                                 Padding="4" BorderBrush="#CCCCCC" BorderThickness="1"
+                                                 ToolTip="Tell the agent what to change (e.g., 'organic', 'larger size', 'different brand')"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
                                         <TextBlock Text="{Binding Confidence}" FontSize="12" Foreground="#2196F3" FontWeight="Bold"/>
@@ -98,7 +102,8 @@
                            FontSize="12" Foreground="#666666" Margin="0,10,0,15" TextWrapping="Wrap"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="Reject" FontSize="14" Padding="15,8" Background="#FF5252" Foreground="White" BorderThickness="0" Cursor="Hand" Click="RejectButton_Click" Margin="0,0,10,0"/>
+                    <Button Content="Reject All" FontSize="14" Padding="15,8" Background="#FF5252" Foreground="White" BorderThickness="0" Cursor="Hand" Click="RejectButton_Click" Margin="0,0,10,0"/>
+                    <Button Content="Retry with Feedback" FontSize="14" Padding="15,8" Background="#2196F3" Foreground="White" BorderThickness="0" Cursor="Hand" Click="RetryButton_Click" Margin="0,0,10,0"/>
                     <Button Content="Approve &amp; Proceed to Checkout" FontSize="14" Padding="15,8" Background="#4CAF50" Foreground="White" BorderThickness="0" Cursor="Hand" Click="ApproveButton_Click"/>
                 </StackPanel>
             </StackPanel>
