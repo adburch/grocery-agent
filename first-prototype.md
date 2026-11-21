@@ -8,58 +8,59 @@
 
 ## 1. Project Setup & Infrastructure
 
-- [ ] Create `GroceryAgent.Web` Blazor Server project with a simple shopping list input page
+- [x] Create `GroceryAgent.Web` Blazor Server project with a simple shopping list input page
 - [ ] Create `GroceryAgent.Api` project with a `/api/shopping` endpoint to receive the list and store selection
-- [ ] Create `GroceryAgent.Contracts` with shared DTOs:
+- [x] Create `GroceryAgent.Contracts` with shared DTOs:
   - `ShoppingListRequest` (items: string[], store: string)
   - `ItemMatch` (query: string, matchedProductId: string, matchedProductName: string, price: decimal, confidence: float)
   - `CartResponse` (addedItems: ItemMatch[], total: decimal, approvalRequired: bool)
-- [ ] Configure Serilog logging in Web and Api projects
-- [ ] Set up SQLite database in `GroceryAgent.Data` for storing preferences and session state
-- [ ] Add `GroceryAgent.Agent` project as the orchestration layer
+- [x] Add `StoreModels` to Contracts: `Product`, `SearchResult`, `CartItem`, `CartSummary`, `CartResult`
+- [x] Add `IStoreAdapter` interface to Contracts
+- [x] Configure Serilog logging in Web project
+- [x] Add `GroceryAgent.Agent` project as the orchestration layer
+- [x] Add `GroceryAgent.StoreAdapters` project
 
 ## 2. User Interface (Blazor)
 
-- [ ] Build a page with:
+- [x] Build a page with:
   - Text area for natural language shopping list items (one per line)
   - Store dropdown (pre-selected: Whole Foods)
   - "Find & Add to Cart" button
-- [ ] Display results:
+- [x] Display results:
   - Matched items with store product name, price, and confidence score
   - Cart total estimate
   - "Approve & Proceed to Checkout" / "Reject" buttons
-- [ ] Show loading/error states during agent processing
+- [x] Show loading/error states during agent processing
+- [x] Wire page to `AgentOrchestrator` via DI (replaces mock data)
 
 ## 3. Agent Orchestrator
 
-- [ ] Implement `AgentOrchestrator` service that:
+- [x] Implement `AgentOrchestrator` service that:
   1. Receives shopping list + store selection
-  2. Calls NVIDIA NIM to normalize/parse each natural language item into a structured query (brand, category, quantity, preferences)
-  3. Calls the Whole Foods store adapter to search for each item
-  4. Selects the best match for each item
+  2. Parses each natural language item via `ShoppingListService.ParseItems`
+  3. Calls the store adapter (`IStoreAdapter`) to search for each item
+  4. Selects the best match using scoring logic (`SelectBestMatch`/`ScoreProduct`)
   5. Adds selected items to cart via the adapter
   6. Returns matched items and cart summary for user approval
 - [ ] Integrate NVIDIA NIM for intent parsing (use Microsoft.SemanticKernel)
-- [ ] Implement human approval gate: cart is populated but **not** checked out until user confirms
+- [x] Implement human approval gate: cart is populated but **not** checked out until user confirms
 
 ## 4. Whole Foods Store Adapter (Playwright-based)
 
-- [ ] Implement `IStoreAdapter` interface in `GroceryAgent.Contracts`:
-  - `Task<SearchResult> SearchAsync(string query)`
-  - `Task AddToCartAsync(string productId, int quantity)`
-  - `Task<CartSummary> GetCartAsync()`
+- [x] Implement `IStoreAdapter` interface in `GroceryAgent.Contracts`
 - [ ] Create `WholeFoodsAdapter` in `GroceryAgent.StoreAdapters` using Microsoft.Playwright
-- [ ] Implement browser launch, login persistence (session storage), and navigation to Whole Foods
+- [x] Create `DummyStoreAdapter` as a test double implementing `IStoreAdapter`
+- [ ] Implement browser launch, login persistence, navigation to Whole Foods
 - [ ] Implement product search on Whole Foods website
 - [ ] Implement product selection and add-to-cart
-- [ ] Implement cart summary retrieval (items + total)
+- [ ] Implement cart summary retrieval
 
 ## 5. Item Matching & Selection Logic
 
-- [ ] Define matching criteria: product name similarity, brand preference, price range, category
-- [ ] Implement scoring logic to rank search results and pick the best match
-- [ ] Handle cases where no suitable match is found (flag for user review)
-- [ ] Handle out-of-stock items (skip or suggest substitute)
+- [x] Define matching criteria: product name similarity, category match, product ID match, in-stock preference
+- [x] Implement scoring logic (`ScoreProduct`) to rank search results and pick the best match
+- [x] Handle cases where no suitable match is found (returns "Not found" match)
+- [x] Handle out-of-stock items (returns "Out of stock" match, score penalty)
 
 ## 6. Data & Memory
 
@@ -69,27 +70,33 @@
 
 ## 7. Testing
 
-- [ ] Unit tests for item matching/scoring logic (`GroceryAgent.UnitTests`)
-- [ ] Unit tests for NIM response parsing (`GroceryAgent.UnitTests`)
-- [ ] Integration tests for API endpoint (`GroceryAgent.IntegrationTests`)
-- [ ] Playwright tests for Whole Foods adapter (`GroceryAgent.PlaywrightTests`)
+- [x] Unit tests for store models (`ShoppingModelsTests` - 5 tests)
+- [x] Unit tests for dummy store adapter (`DummyStoreAdapterTests` - 15 tests)
+- [x] Unit tests for agent orchestrator (`AgentOrchestratorTests` - 15 tests)
+- [x] Unit tests for item matching/scoring logic (covered in `AgentOrchestratorTests`)
+- [ ] Unit tests for NIM response parsing
+- [ ] Integration tests for API endpoint
+- [ ] Playwright tests for Whole Foods adapter
 
 ## 8. Security & Compliance
 
 - [ ] Store NIM API key and Whole Foods credentials via `dotnet user-secrets`
-- [ ] Enforce human approval gate: no checkout without explicit user confirmation
+- [x] Enforce human approval gate: no checkout without explicit user confirmation (`ApprovalRequired = true`)
 - [ ] Log all agent actions for auditability
 
 ## 9. Definition of Done
 
-- [ ] User can enter a natural language shopping list (e.g., "milk, eggs, bananas, almond butter")
-- [ ] User selects Whole Foods as the store
-- [ ] Agent searches Whole Foods for each item and adds the best match to the cart
-- [ ] User sees matched items with prices and can approve or reject
-- [ ] Cart total is displayed before approval
-- [ ] No checkout occurs without user approval
-- [ ] Solution builds with 0 errors
+- [x] User can enter a natural language shopping list (e.g., "milk, eggs, bananas, almond butter")
+- [x] User selects Whole Foods as the store
+- [x] Agent searches store for each item and adds the best match to the cart (using DummyStoreAdapter)
+- [x] User sees matched items with prices and can approve or reject
+- [x] Cart total is displayed before approval
+- [x] No checkout occurs without user approval
+- [x] Solution builds with 0 errors
+- [x] All 50 unit tests pass
 
 ---
 
-**Order of implementation:** 1 → 2 → 5 → 3 → 4 → 6 → 7 → 8 → 9
+**Remaining work:** Whole Foods Playwright adapter, NVIDIA NIM integration, API endpoint, SQLite data layer, security/secrets.
+
+**Order of implementation (remaining):** 4 (WholeFoodsAdapter) → 3 (NIM) → 6 → 7 → 8

@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../GroceryAgent.Agent/GroceryAgent.Agent.csproj" />
     <ProjectReference Include="../GroceryAgent.Contracts/GroceryAgent.Contracts.csproj" />
+    <ProjectReference Include="../GroceryAgent.StoreAdapters/GroceryAgent.StoreAdapters.csproj" />
     <PackageReference Include="MudBlazor" Version="9.14.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.0" />
   </ItemGroup>

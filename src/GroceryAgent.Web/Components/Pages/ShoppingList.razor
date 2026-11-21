@@ -1,11 +1,12 @@
 @page "/shopping-list"
+@inject GroceryAgent.Agent.AgentOrchestrator Orchestrator
 @inject GroceryAgent.Agent.ShoppingListService ShoppingService
-@inject HttpClient Http
 
 <PageTitle>Grocery Agent - Shopping List</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Medium" Class="mt-6">
     <MudText Typo="Typo.h6" Class="mb-4">Personal Grocery Agent</MudText>
+    <MudText Typo="Typo.subtitle1" Class="mb-6">Add items to your cart at @_selectedStore</MudText>
 
     @if (_state == UIState.Input)
     {
@@ -13,7 +14,7 @@
             <MudTextField
                 @bind-Value="_listText"
                 Label="Shopping list"
-                HelperText="Enter one item per line"
+                HelperText="Enter one item per line (e.g., milk, eggs, bananas)"
                 Multiline
                 FullWidth
                 Margin="Margin.Dense"
@@ -23,6 +24,8 @@
                 <option value="Whole Foods">Whole Foods</option>
                 <option value="Walmart">Walmart</option>
                 <option value="Target">Target</option>
+                <option value="Costco">Costco</option>
+                <option value="Instacart">Instacart</option>
             </select>
 
             <MudButton
@@ -31,7 +34,15 @@
                 FullWidth
                 Disabled="_isLoading || string.IsNullOrWhiteSpace(_listText)"
                 OnClick="HandleFindItems">
-                <span>Find &amp; Add to Cart</span>
+                @if (_isLoading)
+                {
+                    <MudProgressCircular Size="Size.Small" Class="mr-2" />
+                    <span>Finding items...</span>
+                }
+                else
+                {
+                    <span>Find &amp; Add to Cart</span>
+                }
             </MudButton>
 
             @if (!string.IsNullOrEmpty(_errorMessage))
@@ -50,23 +61,48 @@
             @foreach (var item in _matchedItems)
             {
                 <MudPaper Elevation="1" Class="mb-3 pa-3">
-                    <MudText Typo="Typo.subtitle1">@item.MatchedProductName</MudText>
-                    <MudText Typo="Typo.body2" Color="Color.Secondary">Requested: @item.Query</MudText>
-                    <MudText Typo="Typo.h6">@item.Price.ToString("C")</MudText>
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+                        <div style="flex:1;">
+                            <MudText Typo="Typo.subtitle1">@item.MatchedProductName</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Requested: @item.Query</MudText>
+                            @if (!item.InStock)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Error">Out of stock - could not add to cart</MudText>
+                            }
+                        </div>
+                        <div style="text-align:right; min-width:140px;">
+                            <MudText Typo="Typo.h6">@item.Price.ToString("C")</MudText>
+                            <MudText Typo="Typo.caption">Confidence: @((item.Confidence * 100).ToString("F0"))%</MudText>
+                        </div>
+                    </div>
                 </MudPaper>
             }
 
             <MudDivider Class="my-4" />
-            <MudText Typo="Typo.h6">Total: @_cartTotal.ToString("C")</MudText>
-            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="HandleReject">Reject</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="HandleApprove">Approve</MudButton>
+
+            <div style="display:flex; justify-content:flex-end; align-items:center; gap:16px; margin-bottom:16px;">
+                <MudText Typo="Typo.h6">Total: @_cartTotal.ToString("C")</MudText>
+            </div>
+
+            <MudAlert Severity="Severity.Info" Class="mt-4">
+                Review the matched items above. Click <strong>Approve</strong> to confirm the cart, or
+                <strong>Reject</strong> to go back and adjust your list.
+            </MudAlert>
+
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="HandleReject">Reject</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="HandleApprove">Approve &amp; Proceed to Checkout</MudButton>
+            </div>
         </MudPaper>
     }
     else if (_state == UIState.Loading)
     {
         <MudPaper Class="pa-12" Elevation="2">
-            <MudProgressCircular Size="Size.Large" Color="Color.Primary" Indeterminate="true" />
-            <MudText Typo="Typo.h6" Class="mt-4">Finding items...</MudText>
+            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:200px;">
+                <MudProgressCircular Size="Size.Large" Color="Color.Primary" Indeterminate="true" />
+                <MudText Typo="Typo.h6" Class="mt-4">Finding items at @_selectedStore...</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Info">The agent is searching for matches and adding items to your cart.</MudText>
+            </div>
         </MudPaper>
     }
     else if (_state == UIState.Error)
@@ -115,8 +151,7 @@
                 return;
             }
 
-            await Task.Delay(1500);
-            var response = ShoppingService.BuildMockResponse(items, _selectedStore);
+            var response = await Orchestrator.ProcessShoppingListAsync(items, _selectedStore);
 
             _matchedItems = response.AddedItems;
             _cartTotal = response.Total;
