@@ -12,6 +12,12 @@ var storeCredentials = builder.Configuration
     .GetSection("StoreCredentials")
     .Get<StoreCredentials>() ?? new StoreCredentials();
 
+// Load NVIDIA NIM AI settings from user-secrets (development) or environment
+// variables (production). The API key is injected only into the AI service layer.
+var nimSettings = builder.Configuration
+    .GetSection("NVIDIA:NIM")
+    .Get<NimSettings>() ?? new NimSettings();
+
 // Configure Serilog
 builder.Host.UseSerilog((context, services, configuration) => configuration
     .ReadFrom.Configuration(context.Configuration)
@@ -24,6 +30,7 @@ builder.Services.AddRazorComponents()
 
 // Register application services
 builder.Services.AddScoped<GroceryAgent.Agent.ShoppingListService>();
+builder.Services.AddScoped<IAiService>(sp => new GroceryAgent.Agent.NimAiService(nimSettings));
 builder.Services.AddScoped<GroceryAgent.Contracts.IStoreAdapter>(sp =>
     new GroceryAgent.StoreAdapters.WholeFoodsAdapter(storeCredentials.WholeFoods));
 builder.Services.AddScoped<GroceryAgent.Agent.AgentOrchestrator>();

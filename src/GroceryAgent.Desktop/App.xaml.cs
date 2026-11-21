@@ -19,6 +19,13 @@ public partial class App : Application
     /// </summary>
     public StoreCredentials StoreCredentials { get; private set; } = new();
 
+    /// <summary>
+    /// NVIDIA NIM AI settings loaded from user-secrets (development) or
+    /// environment variables (production). The API key is injected only into
+    /// the AI service layer — never into store adapters.
+    /// </summary>
+    public NimSettings NimSettings { get; private set; } = new();
+
     public App()
     {
         var host = Host.CreateDefaultBuilder()
@@ -40,6 +47,17 @@ public partial class App : Application
                 StoreCredentials = context.Configuration
                     .GetSection("StoreCredentials")
                     .Get<StoreCredentials>() ?? new StoreCredentials();
+
+                // Bind NVIDIA NIM settings. Example user-secrets keys:
+                //   NVIDIA:NIM:ApiKey
+                //   NVIDIA:NIM:BaseUrl
+                //   NVIDIA:NIM:Model
+                NimSettings = context.Configuration
+                    .GetSection("NVIDIA:NIM")
+                    .Get<NimSettings>() ?? new NimSettings();
+
+                // Register the AI service. The API key never reaches store adapters.
+                services.AddScoped<IAiService>(sp => new NimAiService(NimSettings));
 
                 // Register each store adapter individually so the resolver can hand
                 // the right one to the UI and the AI orchestrator. Credentials are
