@@ -1,4 +1,5 @@
 using GroceryAgent.Contracts;
+using System.Text.RegularExpressions;
 
 namespace GroceryAgent.Agent;
 
@@ -72,11 +73,17 @@ public class AgentOrchestrator
 
     private async Task<ItemMatch> ProcessSingleItemAsync(IStoreAdapter adapter, string itemQuery)
     {
-        // Step 1: Search the store for this item
-        var searchResult = await adapter.SearchAsync(itemQuery);
+        // Parse quantity from the query (e.g., "2 loaves of wheat bread" → quantity=2, cleanedQuery="wheat bread")
+        var (cleanedQuery, quantity) = ParseQuantity(itemQuery);
+
+        Console.WriteLine($"[Orchestrator] Processing: raw='{itemQuery}' cleaned='{cleanedQuery}' quantity={quantity}");
+
+        // Step 1: Search the store for this item (using cleaned query without quantity words)
+        var searchResult = await adapter.SearchAsync(cleanedQuery);
 
         if (searchResult.Products.Count == 0)
         {
+            Console.WriteLine($"[Orchestrator] No products found for cleaned query='{cleanedQuery}'");
             return new ItemMatch
             {
                 Query = itemQuery,
@@ -84,15 +91,34 @@ public class AgentOrchestrator
                 MatchedProductName = "Not found",
                 Price = 0,
                 Confidence = 0,
-                InStock = false
+                InStock = false,
+                Quantity = quantity
             };
         }
 
-        // Step 2: Get deterministic best match as input to the AI
-        var deterministicBestMatch = SelectBestMatch(itemQuery, searchResult.Products);
+        Console.WriteLine($"[Orchestrator] Found {searchResult.Products.Count} products for '{cleanedQuery}'");
 
-        if (deterministicBestMatch is null || !deterministicBestMatch.InStock)
+        // Step 2: Get deterministic best match as input to the AI
+        var deterministicBestMatch = SelectBestMatch(cleanedQuery, searchResult.Products);
+
+        if (deterministicBestMatch is null)
         {
+            Console.WriteLine($"[Orchestrator] No deterministic match for '{cleanedQuery}'");
+            return new ItemMatch
+            {
+                Query = itemQuery,
+                MatchedProductId = string.Empty,
+                MatchedProductName = "Not found",
+                Price = 0,
+                Confidence = 0,
+                InStock = false,
+                Quantity = quantity
+            };
+        }
+
+        if (!deterministicBestMatch.InStock)
+        {
+            Console.WriteLine($"[Orchestrator] Deterministic match '{deterministicBestMatch.Name}' is out of stock");
             return new ItemMatch
             {
                 Query = itemQuery,
@@ -100,20 +126,22 @@ public class AgentOrchestrator
                 MatchedProductName = "Out of stock",
                 Price = 0,
                 Confidence = 0,
-                InStock = false
+                InStock = false,
+                Quantity = quantity
             };
         }
 
+        Console.WriteLine($"[Orchestrator] Deterministic match: '{deterministicBestMatch.Name}' score-based selection");
+
         // Step 3: Let the AI select the best product (with quantity validation)
         // The deterministic match is passed as context/hint, but the AI decides.
-        var desiredQuantity = 1; // Default quantity; could be enhanced with quantity parsing later
         ProductSelection? aiSelection = null;
 
         if (_aiService is not null && _aiService.IsConfigured)
         {
             aiSelection = await _aiService.SelectBestProductAsync(
-                itemQuery,
-                desiredQuantity,
+                cleanedQuery,
+                quantity,
                 searchResult.Products,
                 deterministicBestMatch);
         }
@@ -123,13 +151,16 @@ public class AgentOrchestrator
             ? searchResult.Products.FirstOrDefault(p => p.ProductId == aiSelection.ProductId) ?? deterministicBestMatch
             : deterministicBestMatch;
 
-        var selectedQuantity = aiSelection?.Quantity ?? 1;
+        var selectedQuantity = aiSelection?.Quantity ?? quantity;
+
+        Console.WriteLine($"[Orchestrator] Selected: '{selectedProduct.Name}' quantity={selectedQuantity}");
 
         // Step 5: Add to cart with AI-validated quantity
         var cartResult = await adapter.AddToCartAsync(selectedProduct.ProductId, selectedQuantity);
 
         if (!cartResult.Success)
         {
+            Console.WriteLine($"[Orchestrator] Add to cart failed for '{selectedProduct.Name}': {cartResult.ErrorMessage}");
             return new ItemMatch
             {
                 Query = itemQuery,
@@ -142,13 +173,15 @@ public class AgentOrchestrator
             };
         }
 
+        Console.WriteLine($"[Orchestrator] Add to cart succeeded for '{selectedProduct.Name}' quantity={selectedQuantity}");
+
         return new ItemMatch
         {
             Query = itemQuery,
             MatchedProductId = selectedProduct.ProductId,
             MatchedProductName = selectedProduct.Name,
             Price = selectedProduct.Price,
-            Confidence = CalculateConfidence(itemQuery, selectedProduct),
+            Confidence = CalculateConfidence(cleanedQuery, selectedProduct),
             InStock = true,
             Quantity = selectedQuantity
         };
@@ -166,6 +199,50 @@ public class AgentOrchestrator
             ApprovalRequired = true,
             SessionId = Guid.NewGuid().ToString("N")[..12]
         };
+    }
+
+    /// <summary>
+    /// Parses a leading quantity from a shopping query.
+    /// Examples:
+    ///   "2 loaves of wheat bread" → ("wheat bread", 2)
+    ///   "3 gallons of milk" → ("milk", 3)
+    ///   "bananas" → ("bananas", 1)
+    ///   "a dozen eggs" → ("eggs", 12)
+    /// </summary>
+    private (string CleanedQuery, int Quantity) ParseQuantity(string itemQuery)
+    {
+        var trimmed = itemQuery.Trim();
+
+        // Match a leading number optionally followed by quantity words
+        var match = Regex.Match(trimmed, @"^(\d+)\s+(.+)$", RegexOptions.IgnoreCase);
+        if (match.Success && int.TryParse(match.Groups[1].Value, out var qty))
+        {
+            var rest = match.Groups[2].Value.Trim();
+
+            // Remove common quantity words that aren't part of the product name
+            var quantityWords = new[] { "loaves", "loaf", "gallons", "gallon", "bottles", "bottle",
+                "cans", "can", "boxes", "box", "packs", "pack", "bags", "bag",
+                "pieces", "piece", "count", "ct", "ea", "each" };
+            var restLower = rest.ToLowerInvariant();
+            foreach (var word in quantityWords)
+            {
+                if (restLower.StartsWith(word + " "))
+                {
+                    rest = rest[word.Length..].Trim();
+                    break;
+                }
+            }
+
+            return (rest, qty);
+        }
+
+        // Handle "a dozen" → 12
+        if (trimmed.StartsWith("a dozen ", StringComparison.OrdinalIgnoreCase))
+        {
+            return (trimmed["a dozen ".Length..].Trim(), 12);
+        }
+
+        return (trimmed, 1);
     }
 
     /// <summary>

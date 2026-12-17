@@ -19,6 +19,12 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     private bool _headless = true;
     private bool _useInstalledEdge = false;
 
+    /// <summary>
+    /// Maps product IDs (from SearchAsync) to their Giant Eagle product detail URLs,
+    /// so AddToCartAsync can navigate to the product page before adding to cart.
+    /// </summary>
+    private readonly Dictionary<string, string> _productUrlLookup = new();
+
     private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "gianteagle-debug.log");
 
     private static void Log(string message)
@@ -46,7 +52,16 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     public bool Headless
     {
         get => _headless;
-        set => _headless = value;
+        set
+        {
+            if (_headless != value)
+            {
+                _headless = value;
+                // Re-initialize the browser on next operation so the new
+                // headless setting takes effect.
+                _initialized = false;
+            }
+        }
     }
 
     /// <summary>
@@ -58,7 +73,14 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     public bool UseInstalledEdge
     {
         get => _useInstalledEdge;
-        set => _useInstalledEdge = value;
+        set
+        {
+            if (_useInstalledEdge != value)
+            {
+                _useInstalledEdge = value;
+                _initialized = false;
+            }
+        }
     }
 
     public string StoreName => _storeName;
@@ -72,11 +94,38 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     /// </summary>
     public async Task LaunchLoginBrowserAsync()
     {
+        Log("LaunchLoginBrowserAsync: called");
         await EnsureInitializedAsync();
 
-        if (_page is null) return;
+        if (_page is null)
+        {
+            Log("LaunchLoginBrowserAsync: page is null after initialization");
+            return;
+        }
 
+        Log($"LaunchLoginBrowserAsync: navigating to {_baseUrl}/login");
         await _page.GotoAsync($"{_baseUrl}/login", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Log($"LaunchLoginBrowserAsync: navigated, current URL={_page.Url}");
+    }
+
+    /// <summary>
+    /// Launches a visible Edge browser to Giant Eagle's cart page so the user
+    /// can manually complete checkout.
+    /// </summary>
+    public async Task LaunchCheckoutBrowserAsync()
+    {
+        Log("LaunchCheckoutBrowserAsync: called");
+        await EnsureInitializedAsync();
+
+        if (_page is null)
+        {
+            Log("LaunchCheckoutBrowserAsync: page is null after initialization");
+            return;
+        }
+
+        Log($"LaunchCheckoutBrowserAsync: navigating to {_baseUrl}/cart");
+        await _page.GotoAsync($"{_baseUrl}/cart", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Log($"LaunchCheckoutBrowserAsync: navigated, current URL={_page.Url}");
     }
 
     /// <summary>
@@ -86,25 +135,32 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     /// </summary>
     public async Task<bool> SaveSessionAsync()
     {
+        Log($"SaveSessionAsync: called, StorageStatePath={_credentials?.StorageStatePath}");
+
         if (string.IsNullOrEmpty(_credentials?.StorageStatePath))
         {
+            Log("SaveSessionAsync: StorageStatePath is empty, cannot save");
             return false;
         }
 
         if (_context is null || _page is null)
         {
+            Log("SaveSessionAsync: context or page is null, cannot save");
             return false;
         }
 
         // Verify the user is actually logged in — don't save a session from
         // the login page.
         var url = _page.Url;
+        Log($"SaveSessionAsync: current page URL: {url}");
         if (url.Contains("/login", StringComparison.OrdinalIgnoreCase))
         {
+            Log("SaveSessionAsync: still on /login page, refusing to save unauthenticated session");
             return false;
         }
 
         await StorageStateHelper.SaveStorageStateAsync(_context, _credentials.StorageStatePath);
+        Log($"SaveSessionAsync: session saved to {_credentials.StorageStatePath}");
         return true;
     }
 
@@ -115,6 +171,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     /// </summary>
     public async Task CloseBrowserAsync()
     {
+        Log("CloseBrowserAsync: called");
         if (_page is not null && !_page.IsClosed)
         {
             try { await _page.CloseAsync(); } catch { }
@@ -135,6 +192,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         _context = null;
         _initialized = false;
+        Log("CloseBrowserAsync: browser closed, resources released");
     }
 
     /// <summary>
@@ -142,14 +200,22 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     /// </summary>
     public bool HasSavedSession()
     {
-        return !string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
+        var result = !string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
                File.Exists(_credentials.StorageStatePath);
+        Log($"HasSavedSession: result={result} (path={_credentials?.StorageStatePath})");
+        return result;
     }
 
     private async Task EnsureInitializedAsync()
     {
-        if (_initialized) return;
+        Log("EnsureInitializedAsync: called");
+        if (_initialized)
+        {
+            Log("EnsureInitializedAsync: already initialized, skipping");
+            return;
+        }
 
+        Log("EnsureInitializedAsync: creating Playwright instance");
         _playwright = await Microsoft.Playwright.Playwright.CreateAsync();
 
         var launchOptions = new BrowserTypeLaunchOptions
@@ -159,9 +225,11 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         if (_useInstalledEdge)
         {
+            Log("EnsureInitializedAsync: using installed Edge browser channel");
             launchOptions.Channel = "msedge";
         }
 
+        Log($"EnsureInitializedAsync: launching browser (Headless={_headless}, Channel={launchOptions.Channel ?? "default"})");
         _browser = await _playwright.Chromium.LaunchAsync(launchOptions);
 
         var contextOptions = new BrowserNewContextOptions
@@ -172,6 +240,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         var storageState = StorageStateHelper.LoadStorageState(_credentials?.StorageStatePath);
         if (storageState is not null)
         {
+            Log($"EnsureInitializedAsync: loading saved session from {_credentials?.StorageStatePath}");
             contextOptions.StorageStatePath = storageState.StorageStatePath;
         }
 
@@ -179,6 +248,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         _page = await _context.NewPageAsync();
 
         _initialized = true;
+        Log("EnsureInitializedAsync: initialization complete");
     }
 
     /// <summary>
@@ -194,21 +264,26 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         if (!string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
             File.Exists(_credentials.StorageStatePath))
         {
+            Log($"EnsureAuthenticatedAsync: saved session exists at {_credentials.StorageStatePath}");
             // A saved session exists. Verify it's still valid by checking the
             // current page isn't showing a login prompt (session expired).
             if (_page is not null)
             {
                 var url = _page.Url;
+                Log($"EnsureAuthenticatedAsync: current page URL: {url}");
                 if (url.Contains("/login", StringComparison.OrdinalIgnoreCase))
                 {
                     // Session expired — clear the invalid file
+                    Log("EnsureAuthenticatedAsync: session expired (on /login), clearing saved session file");
                     try { File.Delete(_credentials.StorageStatePath); } catch { }
                     return false;
                 }
             }
+            Log("EnsureAuthenticatedAsync: saved session appears valid");
             return true;
         }
 
+        Log("EnsureAuthenticatedAsync: no saved session found");
         // No saved session. Nothing to do here — the user must log in manually
         // via LaunchLoginBrowserAsync and SaveSessionAsync.
         return false;
@@ -216,7 +291,9 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
     public async Task LoginAsync()
     {
-        await EnsureAuthenticatedAsync();
+        Log("LoginAsync: called");
+        var result = await EnsureAuthenticatedAsync();
+        Log($"LoginAsync: authentication result={result}");
     }
 
     /// <summary>
@@ -232,21 +309,23 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
     public async Task<SearchResult> SearchAsync(string query)
     {
+        Log($"SearchAsync: called with query='{query}'");
         await EnsureInitializedAsync();
         await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {
+            Log("SearchAsync: page is null, returning empty result");
             return new SearchResult { Query = query, Store = _storeName, Products = new(), TotalCount = 0 };
         }
 
         var searchUrl = $"{_baseUrl}/grocery/search?q={Uri.EscapeDataString(query)}";
-        Console.WriteLine($"Giant Eagle search: {searchUrl}");
+        Log($"SearchAsync: navigating to {searchUrl}");
 
         var response = await _page.GotoAsync(searchUrl, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (response is not null && response.Status != 200)
         {
-            Console.WriteLine($"Giant Eagle returned status: {response.Status}");
+            Log($"SearchAsync: non-200 status code: {response.Status}");
             return new SearchResult { Query = query, Store = _storeName, Products = new(), TotalCount = 0 };
         }
 
@@ -259,6 +338,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         var productHeadings = _page.Locator("h3, h4");
         var headingCount = await productHeadings.CountAsync();
+        Log($"SearchAsync: found {headingCount} heading elements");
 
         for (int i = 0; i < headingCount; i++)
         {
@@ -273,12 +353,30 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 if (name.Length < 5 || name.Length > 200)
                     continue;
 
+                // Extract the product detail URL from a parent link, if present
+                string? productUrl = null;
+                var parentLink = heading.Locator("xpath=ancestor::a[1]");
+                if (await parentLink.CountAsync() > 0)
+                {
+                    productUrl = await parentLink.First.GetAttributeAsync("href");
+                    if (!string.IsNullOrEmpty(productUrl) && !productUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    {
+                        productUrl = new Uri(new Uri(_baseUrl), productUrl).ToString();
+                    }
+                }
+
                 var parent = heading.Locator("..");
                 var parentText = await parent.InnerTextAsync();
 
                 var product = ExtractProductFromText(name, parentText, query);
                 if (product != null && !products.Any(p => p.ProductId == product.ProductId))
                 {
+                    // Store the product detail URL so AddToCartAsync can navigate to it
+                    if (!string.IsNullOrEmpty(productUrl))
+                    {
+                        _productUrlLookup[product.ProductId] = productUrl;
+                    }
+                    Log($"SearchAsync: matched product '{product.Name}' price={product.Price} url={productUrl}");
                     products.Add(product);
                 }
             }
@@ -292,9 +390,11 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         if (products.Count == 0)
         {
+            Log("SearchAsync: no products from headings, trying body extraction");
             products = await ExtractProductsFromBodyAsync(query);
         }
 
+        Log($"SearchAsync: returning {products.Count} products");
         return new SearchResult
         {
             Query = query,
@@ -311,6 +411,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
             var closeBtn = _page!.Locator("button:has-text('Close'), [data-testid*='close' i], .cookie-close, button:has-text('Accept'), button:has-text('I Agree')");
             if (await closeBtn.CountAsync() > 0)
             {
+                Log("DismissCookieConsentAsync: found cookie consent button, clicking");
                 await closeBtn.First.ClickAsync();
                 await _page.WaitForTimeoutAsync(1000);
             }
@@ -330,12 +431,14 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
             var storeBtn = _page!.Locator("button:has-text('Select a Store'), button:has-text('Select Store')");
             if (await storeBtn.CountAsync() > 0)
             {
+                Log("SelectStoreAsync: found store selector button, clicking");
                 await storeBtn.First.ClickAsync();
                 await _page.WaitForTimeoutAsync(3000);
 
                 var storeOptions = _page.Locator("[data-testid*='store-option' i], [class*='store-option' i], button:has-text('Select')");
                 if (await storeOptions.CountAsync() > 0)
                 {
+                    Log("SelectStoreAsync: found store option, clicking");
                     await storeOptions.First.ClickAsync();
                     await _page.WaitForTimeoutAsync(3000);
                 }
@@ -502,8 +605,11 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
     public async Task<CartResult> AddToCartAsync(string productId, int quantity)
     {
+        Log($"AddToCartAsync: called productId='{productId}' quantity={quantity}");
+
         if (quantity <= 0)
         {
+            Log($"AddToCartAsync: invalid quantity {quantity}");
             return new CartResult
             {
                 Success = false,
@@ -518,6 +624,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         if (_page is null)
         {
+            Log("AddToCartAsync: page is null, returning failure");
             return new CartResult
             {
                 Success = false,
@@ -531,27 +638,90 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         {
             var addToCartButtons = _page.Locator("button:has-text('Add to cart'), button:has-text('Add'), [data-testid*='add-to-cart' i], input[type='submit'][value*='Add']");
             var count = await addToCartButtons.CountAsync();
+            Log($"AddToCartAsync: found {count} add-to-cart buttons");
 
             if (count == 0)
             {
-                return new CartResult
+                // Giant Eagle doesn't show add-to-cart buttons on search results.
+                // Navigate to the product detail page if we have a URL stored.
+                if (_productUrlLookup.TryGetValue(productId, out var productUrl))
                 {
-                    Success = false,
-                    ProductId = productId,
-                    Quantity = quantity,
-                    ErrorMessage = "No add to cart button found on current page."
-                };
+                    Log($"AddToCartAsync: navigating to product detail page: {productUrl}");
+                    await _page.GotoAsync(productUrl, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+                    await _page.WaitForTimeoutAsync(5000);
+
+                    await DismissCookieConsentAsync();
+
+                    addToCartButtons = _page.Locator("button:has-text('Add to cart'), button:has-text('Add'), [data-testid*='add-to-cart' i], input[type='submit'][value*='Add']");
+                    count = await addToCartButtons.CountAsync();
+                    Log($"AddToCartAsync: found {count} add-to-cart buttons on product page");
+
+                    if (count == 0)
+                    {
+                        Log($"AddToCartAsync: no add-to-cart buttons found on product page for productId='{productId}'");
+                        return new CartResult
+                        {
+                            Success = false,
+                            ProductId = productId,
+                            Quantity = quantity,
+                            ErrorMessage = "No add to cart button found on product page."
+                        };
+                    }
+                }
+                else
+                {
+                    Log($"AddToCartAsync: no add-to-cart buttons found and no product URL stored for productId='{productId}'");
+                    return new CartResult
+                    {
+                        Success = false,
+                        ProductId = productId,
+                        Quantity = quantity,
+                        ErrorMessage = "No add to cart button found on current page."
+                    };
+                }
             }
 
             await addToCartButtons.First.ClickAsync();
+            Log($"AddToCartAsync: clicked add-to-cart button for productId='{productId}'");
             await _page.WaitForTimeoutAsync(2000);
 
-            var loginPrompt = _page.Locator("[data-testid*='login' i], h1:has-text('Sign in'), h2:has-text('Sign in'), text=/sign in/i");
-            if (await loginPrompt.CountAsync() > 0)
+            // Check for login prompt using separate locators (text=/regex/ is not
+            // valid in a combined CSS selector).
+            bool loginPromptFound = false;
+            string? loginPromptText = null;
+
+            var loginSelectors = new[]
             {
-                var loginText = await loginPrompt.First.InnerTextAsync();
-                if (loginText.Contains("Sign in", StringComparison.OrdinalIgnoreCase))
+                "[data-testid*='login' i]",
+                "h1:has-text('Sign in')",
+                "h2:has-text('Sign in')",
+                "text=/sign in/i"
+            };
+
+            foreach (var sel in loginSelectors)
+            {
+                try
                 {
+                    var loc = _page.Locator(sel);
+                    if (await loc.CountAsync() > 0)
+                    {
+                        loginPromptText = await loc.First.InnerTextAsync();
+                        loginPromptFound = true;
+                        break;
+                    }
+                }
+                catch
+                {
+                    // Skip selectors that fail to parse
+                }
+            }
+
+            if (loginPromptFound && loginPromptText is not null)
+            {
+                Log($"AddToCartAsync: login prompt detected: {loginPromptText}");
+                if (loginPromptText.Contains("Sign in", StringComparison.OrdinalIgnoreCase))
+                {
+                    Log("AddToCartAsync: login required, returning failure");
                     return new CartResult
                     {
                         Success = false,
@@ -562,6 +732,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 }
             }
 
+            Log($"AddToCartAsync: add-to-cart succeeded for productId='{productId}'");
             return new CartResult
             {
                 Success = true,
@@ -572,6 +743,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         }
         catch (Exception ex)
         {
+            Log($"AddToCartAsync: exception for productId='{productId}': {ex.Message}");
             return new CartResult
             {
                 Success = false,
@@ -584,11 +756,13 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
     public async Task<CartSummary> GetCartAsync()
     {
+        Log("GetCartAsync: called");
         await EnsureInitializedAsync();
         await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {
+            Log("GetCartAsync: page is null, returning empty cart");
             return new CartSummary { Store = _storeName, Items = new() };
         }
 
@@ -596,11 +770,13 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         {
             await _page.GotoAsync($"{_baseUrl}/cart", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
             await _page.WaitForTimeoutAsync(3000);
+            Log("GetCartAsync: navigated to cart page");
 
             var items = new List<CartItem>();
 
             var cartItemElements = _page.Locator("[data-testid*='cart-item' i], .cart-item, [class*='cartItem' i]");
             var count = await cartItemElements.CountAsync();
+            Log($"GetCartAsync: found {count} cart items");
 
             for (int i = 0; i < count; i++)
             {
@@ -628,6 +804,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 }
             }
 
+            Log($"GetCartAsync: returning {items.Count} items, total={items.Sum(i => i.LineTotal):C}");
             return new CartSummary
             {
                 Store = _storeName,
@@ -645,6 +822,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
     public async Task ClearCartAsync()
     {
+        Log("ClearCartAsync: called");
         await EnsureInitializedAsync();
 
         if (_page is null) return;
@@ -657,8 +835,10 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
             var clearBtn = _page.Locator("button:has-text('Clear'), [data-testid*='clear-cart' i]");
             if (await clearBtn.CountAsync() > 0)
             {
+                Log("ClearCartAsync: found clear button, clicking");
                 await clearBtn.First.ClickAsync();
             }
+            Log("ClearCartAsync: completed");
         }
         catch (Exception ex)
         {

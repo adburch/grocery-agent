@@ -61,35 +61,37 @@
             <StackPanel>
                 <TextBlock Text="Matched Items" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,15"/>
 
-                <ItemsControl x:Name="ItemsList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Padding="10" Margin="0,0,0,8" Background="#F9F9F9" CornerRadius="6" BorderBrush="#EEEEEE" BorderThickness="1">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="Your item:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
-                                        <TextBlock Text="{Binding Query}" FontSize="13" Foreground="#333333" Margin="0,0,0,6"/>
-                                        <TextBlock Text="Store match:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
-                                        <TextBlock Text="{Binding MatchedProductName}" FontSize="14" FontWeight="SemiBold" Foreground="#212121"/>
-                                        <TextBlock Text="{Binding Price, StringFormat=C}" FontSize="14" FontWeight="Bold" Foreground="#4CAF50" Margin="0,6,0,0"/>
-                                        <TextBlock Text="Feedback (optional):" FontSize="11" Foreground="#999999" Margin="0,8,0,2"/>
-                                        <TextBox Text="{Binding Feedback, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" FontSize="12"
-                                                 Padding="4" BorderBrush="#CCCCCC" BorderThickness="1"
-                                                 ToolTip="Tell the agent what to change (e.g., 'organic', 'larger size', 'different brand')"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                        <TextBlock Text="{Binding Confidence}" FontSize="12" Foreground="#2196F3" FontWeight="Bold"/>
-                                        <TextBlock Text="{Binding InStock}" FontSize="10" Margin="0,4,0,0"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400">
+                    <ItemsControl x:Name="ItemsList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="10" Margin="0,0,0,8" Background="#F9F9F9" CornerRadius="6" BorderBrush="#EEEEEE" BorderThickness="1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Your item:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding Query}" FontSize="13" Foreground="#333333" Margin="0,0,0,6"/>
+                                            <TextBlock Text="Store match:" FontSize="11" Foreground="#999999" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding MatchedProductName}" FontSize="14" FontWeight="SemiBold" Foreground="#212121"/>
+                                            <TextBlock Text="{Binding Price, StringFormat=C}" FontSize="14" FontWeight="Bold" Foreground="#4CAF50" Margin="0,6,0,0"/>
+                                            <TextBlock Text="Feedback (optional):" FontSize="11" Foreground="#999999" Margin="0,8,0,2"/>
+                                            <TextBox Text="{Binding Feedback, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" FontSize="12"
+                                                     Padding="4" BorderBrush="#CCCCCC" BorderThickness="1"
+                                                     ToolTip="Tell the agent what to change (e.g., 'organic', 'larger size', 'different brand')"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                            <TextBlock Text="{Binding Confidence}" FontSize="12" Foreground="#2196F3" FontWeight="Bold"/>
+                                            <TextBlock Text="{Binding InStock}" FontSize="10" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
 
                 <Border Margin="0,15,0,0" Padding="10" Background="#E3F2FD" CornerRadius="6">
                     <StackPanel Orientation="Horizontal">

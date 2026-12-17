@@ -51,7 +51,16 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
     public bool Headless
     {
         get => _headless;
-        set => _headless = value;
+        set
+        {
+            if (_headless != value)
+            {
+                _headless = value;
+                // Re-initialize the browser on next operation so the new
+                // headless setting takes effect.
+                _initialized = false;
+            }
+        }
     }
 
     /// <summary>
@@ -62,7 +71,14 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
     public bool UseInstalledEdge
     {
         get => _useInstalledEdge;
-        set => _useInstalledEdge = value;
+        set
+        {
+            if (_useInstalledEdge != value)
+            {
+                _useInstalledEdge = value;
+                _initialized = false;
+            }
+        }
     }
 
     /// <summary>
@@ -77,6 +93,26 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
         if (_page is null) return;
 
         await _page.GotoAsync($"{_baseUrl}/signin", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+    }
+
+    /// <summary>
+    /// Launches a visible Edge browser to Whole Foods' cart page so the user
+    /// can manually complete checkout.
+    /// </summary>
+    public async Task LaunchCheckoutBrowserAsync()
+    {
+        Log("LaunchCheckoutBrowserAsync: called");
+        await EnsureInitializedAsync();
+
+        if (_page is null)
+        {
+            Log("LaunchCheckoutBrowserAsync: page is null after initialization");
+            return;
+        }
+
+        Log($"LaunchCheckoutBrowserAsync: navigating to {_baseUrl}/cart");
+        await _page.GotoAsync($"{_baseUrl}/cart", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+        Log($"LaunchCheckoutBrowserAsync: navigated, current URL={_page.Url}");
     }
 
     /// <summary>

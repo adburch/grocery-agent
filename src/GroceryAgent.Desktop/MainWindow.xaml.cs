@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using GroceryAgent.Agent;
 using GroceryAgent.Contracts;
+using GroceryAgent.StoreAdapters;
 
 namespace GroceryAgent.Desktop;
 
@@ -156,10 +157,38 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private void ApproveButton_Click(object sender, RoutedEventArgs e)
+    private async void ApproveButton_Click(object sender, RoutedEventArgs e)
     {
-        MessageBox.Show($"Cart approved for ${CartTotal:C}!\nItems will be checked out at {_selectedStore}.",
-            "Cart Approved", MessageBoxButton.OK, MessageBoxImage.Information);
+        // Open a browser window so the user can complete checkout themselves
+        try
+        {
+            var app = (App)Application.Current;
+            var resolver = app.Services.GetRequiredService<IStoreAdapterResolver>();
+            var adapter = resolver.GetAdapter(_selectedStore);
+
+            if (adapter is GiantEagleAdapter geAdapter)
+            {
+                geAdapter.Headless = false;
+                geAdapter.UseInstalledEdge = true;
+                await geAdapter.LaunchCheckoutBrowserAsync();
+            }
+            else if (adapter is WholeFoodsAdapter wfAdapter)
+            {
+                wfAdapter.Headless = false;
+                wfAdapter.UseInstalledEdge = true;
+                await wfAdapter.LaunchCheckoutBrowserAsync();
+            }
+            else
+            {
+                MessageBox.Show($"Cart approved for ${CartTotal:C}!\nItems will be checked out at {_selectedStore}.",
+                    "Cart Approved", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch (Exception)
+        {
+            MessageBox.Show($"Cart approved for ${CartTotal:C}!\nPlease complete checkout at {_selectedStore}.",
+                "Cart Approved", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
 
         ResetForm();
     }
