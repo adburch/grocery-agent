@@ -1,4 +1,5 @@
 using GroceryAgent.Contracts;
+using GroceryAgent.StoreAdapters;
 
 namespace GroceryAgent.Web;
 
@@ -20,5 +21,6 @@ public class WebStoreAdapterResolver : IStoreAdapterResolver
 
     public bool RequiresLogin(string storeName) => true;
 
-    public bool HasSavedSession(string storeName) => false;
+    public bool HasSavedSession(string storeName) =>
+        _adapter is WholeFoodsAdapter wf && wf.HasSavedSession();
 }

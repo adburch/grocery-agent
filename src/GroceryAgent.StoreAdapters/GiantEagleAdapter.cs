@@ -10,11 +10,27 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 {
     private IPlaywright? _playwright;
     private IBrowser? _browser;
+    private IBrowserContext? _context;
     private IPage? _page;
     private readonly string _storeName = "Giant Eagle";
     private readonly string _baseUrl = "https://www.gianteagle.com";
     private bool _initialized;
     private readonly GiantEagleCredentials? _credentials;
+    private bool _headless = true;
+    private bool _useInstalledEdge = false;
+
+    private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "gianteagle-debug.log");
+
+    private static void Log(string message)
+    {
+#if DEBUG
+        try
+        {
+            File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { /* ignore logging failures */ }
+#endif
+    }
 
     public GiantEagleAdapter() : this(null) { }
 
@@ -23,119 +39,201 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         _credentials = credentials;
     }
 
+    /// <summary>
+    /// When false, the browser window is shown so a user can manually complete
+    /// login. Defaults to true (headless).
+    /// </summary>
+    public bool Headless
+    {
+        get => _headless;
+        set => _headless = value;
+    }
+
+    /// <summary>
+    /// When true, launches the user's installed Microsoft Edge browser instead
+    /// of Playwright's bundled Chromium. Less likely to be flagged by bot
+    /// detection since it's the same browser you already log into.
+    /// Defaults to false.
+    /// </summary>
+    public bool UseInstalledEdge
+    {
+        get => _useInstalledEdge;
+        set => _useInstalledEdge = value;
+    }
+
     public string StoreName => _storeName;
 
     public bool RequiresLogin => true;
 
-    public Task LoginAsync() => EnsureAuthenticatedAsync();
+    /// <summary>
+    /// Launches a visible Edge browser to Giant Eagle's login page so the user
+    /// can log in manually. Call <see cref="SaveSessionAsync"/> after the user
+    /// has completed login to persist the session.
+    /// </summary>
+    public async Task LaunchLoginBrowserAsync()
+    {
+        await EnsureInitializedAsync();
+
+        if (_page is null) return;
+
+        await _page.GotoAsync($"{_baseUrl}/login", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+    }
+
+    /// <summary>
+    /// Saves the current browser session (cookies + localStorage) to the
+    /// configured StorageStatePath so future runs can reuse it headlessly.
+    /// Returns true if the session was saved successfully.
+    /// </summary>
+    public async Task<bool> SaveSessionAsync()
+    {
+        if (string.IsNullOrEmpty(_credentials?.StorageStatePath))
+        {
+            return false;
+        }
+
+        if (_context is null || _page is null)
+        {
+            return false;
+        }
+
+        // Verify the user is actually logged in — don't save a session from
+        // the login page.
+        var url = _page.Url;
+        if (url.Contains("/login", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        await StorageStateHelper.SaveStorageStateAsync(_context, _credentials.StorageStatePath);
+        return true;
+    }
+
+    /// <summary>
+    /// Closes the browser and releases Playwright resources. After calling this,
+    /// <see cref="EnsureInitializedAsync"/> will re-create the browser on the
+    /// next operation.
+    /// </summary>
+    public async Task CloseBrowserAsync()
+    {
+        if (_page is not null && !_page.IsClosed)
+        {
+            try { await _page.CloseAsync(); } catch { }
+        }
+        _page = null;
+
+        if (_browser is not null && _browser.IsConnected)
+        {
+            try { await _browser.CloseAsync(); } catch { }
+        }
+        _browser = null;
+
+        if (_playwright is not null)
+        {
+            try { _playwright.Dispose(); } catch { }
+        }
+        _playwright = null;
+
+        _context = null;
+        _initialized = false;
+    }
+
+    /// <summary>
+    /// Checks whether a saved session exists on disk.
+    /// </summary>
+    public bool HasSavedSession()
+    {
+        return !string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
+               File.Exists(_credentials.StorageStatePath);
+    }
 
     private async Task EnsureInitializedAsync()
     {
         if (_initialized) return;
 
         _playwright = await Microsoft.Playwright.Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+
+        var launchOptions = new BrowserTypeLaunchOptions
         {
-            Headless = true
-        });
+            Headless = _headless
+        };
+
+        if (_useInstalledEdge)
+        {
+            launchOptions.Channel = "msedge";
+        }
+
+        _browser = await _playwright.Chromium.LaunchAsync(launchOptions);
 
         var contextOptions = new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 1280, Height = 720 }
         };
 
-        // Reuse a previously saved authenticated session so the password is not
-        // re-entered on every run. Credentials never leave this adapter layer.
         var storageState = StorageStateHelper.LoadStorageState(_credentials?.StorageStatePath);
         if (storageState is not null)
         {
             contextOptions.StorageStatePath = storageState.StorageStatePath;
         }
 
-        var context = await _browser.NewContextAsync(contextOptions);
-        _page = await context.NewPageAsync();
+        _context = await _browser.NewContextAsync(contextOptions);
+        _page = await _context.NewPageAsync();
 
         _initialized = true;
     }
 
     /// <summary>
-    /// Best-effort authentication using configured credentials. The AI orchestrator
-    /// never sees the username or password; they are only used here inside the
-    /// store-adapter layer. If a storage-state session is already active, nothing
-    /// is done.
+    /// Ensures the browser is authenticated. Returns true if a saved session
+    /// exists and loads it. Returns false if no saved session exists — the user
+    /// must call <see cref="LaunchLoginBrowserAsync"/> and
+    /// <see cref="SaveSessionAsync"/> manually.
+    /// If a saved session exists but appears expired (e.g. redirected back to
+    /// /login), the invalid session file is cleared and false is returned.
     /// </summary>
-    private async Task EnsureAuthenticatedAsync(GiantEagleCredentials? credentialsOverride = null)
+    private async Task<bool> EnsureAuthenticatedAsync()
     {
-        var creds = credentialsOverride ?? _credentials;
-
-        if (creds is null ||
-            (string.IsNullOrEmpty(creds.Username) && string.IsNullOrEmpty(creds.Password)))
+        if (!string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
+            File.Exists(_credentials.StorageStatePath))
         {
-            return;
-        }
-
-        if (!string.IsNullOrEmpty(creds.StorageStatePath) &&
-            File.Exists(creds.StorageStatePath))
-        {
-            return;
-        }
-
-        try
-        {
-            if (_page is null) return;
-
-            await _page.GotoAsync($"{_baseUrl}/login", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-
-            var email = _page.Locator("input[type='email'], input[name='email'], input[id*='email' i]").First;
-            var password = _page.Locator("input[type='password'], input[name='password'], input[id*='password' i]").First;
-
-            if (await email.CountAsync() > 0 && await password.CountAsync() > 0)
+            // A saved session exists. Verify it's still valid by checking the
+            // current page isn't showing a login prompt (session expired).
+            if (_page is not null)
             {
-                await email.FillAsync(creds.Username!);
-                await password.FillAsync(creds.Password!);
-
-                var submit = _page.Locator("button:has-text('Sign in'), button[type='submit'], input[type='submit']").First;
-                if (await submit.CountAsync() > 0)
+                var url = _page.Url;
+                if (url.Contains("/login", StringComparison.OrdinalIgnoreCase))
                 {
-                    await submit.ClickAsync();
-                    await _page.WaitForTimeoutAsync(2000);
-                }
-
-                // Save the session so the password isn't needed again.
-                if (!string.IsNullOrEmpty(creds.StorageStatePath))
-                {
-                    var context = _page.Context;
-                    if (context is not null)
-                    {
-                        await StorageStateHelper.SaveStorageStateAsync(context, creds.StorageStatePath);
-                    }
+                    // Session expired — clear the invalid file
+                    try { File.Delete(_credentials.StorageStatePath); } catch { }
+                    return false;
                 }
             }
+            return true;
         }
-        catch { /* best-effort only; AddToCartAsync surfaces a clear error if needed */ }
+
+        // No saved session. Nothing to do here — the user must log in manually
+        // via LaunchLoginBrowserAsync and SaveSessionAsync.
+        return false;
+    }
+
+    public async Task LoginAsync()
+    {
+        await EnsureAuthenticatedAsync();
     }
 
     /// <summary>
-    /// One-time login with credentials provided at runtime (e.g., from the login dialog).
-    /// The password is not stored — only the resulting browser session is saved.
+    /// One-time login with credentials provided at runtime. This adapter does
+    /// not auto-fill credentials — the user logs in manually in the browser.
     /// </summary>
-    public async Task LoginWithCredentialsAsync(string username, string password)
+    public Task<bool> LoginWithCredentialsAsync(string username, string password)
     {
-        await EnsureInitializedAsync();
-
-        var tempCreds = new GiantEagleCredentials
-        {
-            Username = username,
-            Password = password,
-            StorageStatePath = _credentials?.StorageStatePath
-        };
-
-        await EnsureAuthenticatedAsync(tempCreds);
+        throw new NotSupportedException(
+            "Giant Eagle does not support credential-based login. Use LaunchLoginBrowserAsync " +
+            "to open Edge for manual login, then SaveSessionAsync to persist the session.");
     }
 
     public async Task<SearchResult> SearchAsync(string query)
     {
         await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {
@@ -154,15 +252,11 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         await _page.WaitForTimeoutAsync(5000);
 
-        // Dismiss cookie consent dialog
         await DismissCookieConsentAsync();
-
-        // Select a store to enable pricing
         await SelectStoreAsync();
 
         var products = new List<Product>();
 
-        // Extract products from heading elements (product names are in h3/h4)
         var productHeadings = _page.Locator("h3, h4");
         var headingCount = await productHeadings.CountAsync();
 
@@ -176,11 +270,9 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 if (string.IsNullOrWhiteSpace(name) || IsNavigationHeading(name))
                     continue;
 
-                // Skip if this looks like a section header, not a product
                 if (name.Length < 5 || name.Length > 200)
                     continue;
 
-                // Try to find the size/price near this heading
                 var parent = heading.Locator("..");
                 var parentText = await parent.InnerTextAsync();
 
@@ -190,10 +282,14 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                     products.Add(product);
                 }
             }
-            catch { /* skip malformed entries */ }
+            catch (Exception ex)
+            {
+#if DEBUG
+                Log($"SearchAsync product loop error: {ex.Message}");
+#endif
+            }
         }
 
-        // If no products found from headings, try body text extraction
         if (products.Count == 0)
         {
             products = await ExtractProductsFromBodyAsync(query);
@@ -219,7 +315,12 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 await _page.WaitForTimeoutAsync(1000);
             }
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"DismissCookieConsentAsync error: {ex.Message}");
+#endif
+        }
     }
 
     private async Task SelectStoreAsync()
@@ -232,7 +333,6 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 await storeBtn.First.ClickAsync();
                 await _page.WaitForTimeoutAsync(3000);
 
-                // Look for a default/first store option in the store selector modal
                 var storeOptions = _page.Locator("[data-testid*='store-option' i], [class*='store-option' i], button:has-text('Select')");
                 if (await storeOptions.CountAsync() > 0)
                 {
@@ -241,15 +341,18 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 }
             }
         }
-        catch { /* ignore - store selection is optional for search */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"SelectStoreAsync error: {ex.Message}");
+#endif
+        }
     }
 
     private Product? ExtractProductFromText(string name, string contextText, string query)
     {
         try
         {
-            // Extract size and price from context
-            // Giant Eagle format: "1 gl ($5.39/gl)" or "32 fl. oz (6¢/fl. oz)"
             var sizePriceMatch = Regex.Match(contextText, @"(\d+(?:\.\d+)?\s*(?:gl|gal|oz|fl\.?\s*oz|lb|ea|ct|count))\s*\(\$?([\d.]+)/[^)]+\)");
             var price = 0m;
             var size = string.Empty;
@@ -262,7 +365,6 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                     price = parsedPrice;
             }
 
-            // Also try simpler price pattern
             if (price == 0)
             {
                 var simplePriceMatch = Regex.Match(contextText, @"\$([\d.]+)");
@@ -305,16 +407,13 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
                 if (IsNavigationText(line)) continue;
 
-                // Giant Eagle product pattern: Name\nSize Price\nSNAP Eligible
                 if (currentName == null && !IsNavigationText(line) && !IsPriceLine(line) && line.Length > 5 && line.Length < 200)
                 {
-                    // Skip common non-product text
                     if (IsSectionHeader(line)) continue;
                     currentName = line;
                     continue;
                 }
 
-                // If we have a name and this line has price info, create product
                 if (currentName != null && Regex.IsMatch(line, @"\$[\d.]+|¢/\w+|gl|gal|oz|fl\.?\s*oz|lb"))
                 {
                     var price = ExtractPriceFromLine(line);
@@ -333,7 +432,12 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 }
             }
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"ExtractProductsFromBodyAsync error: {ex.Message}");
+#endif
+        }
 
         return products;
     }
@@ -425,7 +529,6 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
 
         try
         {
-            // Try to find add to cart button on current page
             var addToCartButtons = _page.Locator("button:has-text('Add to cart'), button:has-text('Add'), [data-testid*='add-to-cart' i], input[type='submit'][value*='Add']");
             var count = await addToCartButtons.CountAsync();
 
@@ -443,7 +546,6 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
             await addToCartButtons.First.ClickAsync();
             await _page.WaitForTimeoutAsync(2000);
 
-            // Check if login is required
             var loginPrompt = _page.Locator("[data-testid*='login' i], h1:has-text('Sign in'), h2:has-text('Sign in'), text=/sign in/i");
             if (await loginPrompt.CountAsync() > 0)
             {
@@ -483,6 +585,7 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
     public async Task<CartSummary> GetCartAsync()
     {
         await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {
@@ -517,7 +620,12 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                         UnitPrice = price
                     });
                 }
-                catch { /* skip */ }
+                catch (Exception ex)
+                {
+#if DEBUG
+                    Log($"GetCartAsync item {i} error: {ex.Message}");
+#endif
+                }
             }
 
             return new CartSummary
@@ -526,8 +634,11 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 Items = items
             };
         }
-        catch
+        catch (Exception ex)
         {
+#if DEBUG
+            Log($"GetCartAsync error: {ex.Message}");
+#endif
             return new CartSummary { Store = _storeName, Items = new() };
         }
     }
@@ -549,22 +660,16 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
                 await clearBtn.First.ClickAsync();
             }
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"ClearCartAsync error: {ex.Message}");
+#endif
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_page is not null && !_page.IsClosed)
-        {
-            try { await _page.CloseAsync(); } catch { }
-        }
-        if (_browser is not null && _browser.IsConnected)
-        {
-            try { await _browser.CloseAsync(); } catch { }
-        }
-        if (_playwright is not null)
-        {
-            try { _playwright.Dispose(); } catch { }
-        }
+        await CloseBrowserAsync();
     }
 }

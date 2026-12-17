@@ -10,12 +10,28 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
 {
     private IPlaywright? _playwright;
     private IBrowser? _browser;
+    private IBrowserContext? _context;
     private IPage? _page;
     private readonly string _storeName = "Whole Foods";
     private readonly string _baseUrl = "https://www.wholefoodsmarket.com";
     private readonly string _almBrandId = "VUZHIFdob2xlIEZvb2Rz"; // base64 for "Whole Foods Market"
     private bool _initialized;
     private readonly WholeFoodsCredentials? _credentials;
+    private bool _headless = true;
+    private bool _useInstalledEdge = false;
+
+    private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "wholefoods-debug.log");
+
+    private static void Log(string message)
+    {
+#if DEBUG
+        try
+        {
+            File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { /* ignore logging failures */ }
+#endif
+    }
 
     public WholeFoodsAdapter() : this(null) { }
 
@@ -28,115 +44,187 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
 
     public bool RequiresLogin => true;
 
-    public Task LoginAsync() => EnsureAuthenticatedAsync();
+    /// <summary>
+    /// When false, the browser window is shown so a user can manually complete
+    /// login. Defaults to true (headless).
+    /// </summary>
+    public bool Headless
+    {
+        get => _headless;
+        set => _headless = value;
+    }
+
+    /// <summary>
+    /// When true, launches the user's installed Microsoft Edge browser instead
+    /// of Playwright's bundled Chromium.
+    /// Defaults to false.
+    /// </summary>
+    public bool UseInstalledEdge
+    {
+        get => _useInstalledEdge;
+        set => _useInstalledEdge = value;
+    }
+
+    /// <summary>
+    /// Launches a visible Edge browser to Whole Foods' signin page so the user
+    /// can log in manually. Call <see cref="SaveSessionAsync"/> after the user
+    /// has completed login to persist the session.
+    /// </summary>
+    public async Task LaunchLoginBrowserAsync()
+    {
+        await EnsureInitializedAsync();
+
+        if (_page is null) return;
+
+        await _page.GotoAsync($"{_baseUrl}/signin", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+    }
+
+    /// <summary>
+    /// Saves the current browser session (cookies + localStorage) to the
+    /// configured StorageStatePath so future runs can reuse it headlessly.
+    /// Returns true if the session was saved successfully.
+    /// </summary>
+    public async Task<bool> SaveSessionAsync()
+    {
+        if (string.IsNullOrEmpty(_credentials?.StorageStatePath))
+        {
+            return false;
+        }
+
+        if (_context is null || _page is null)
+        {
+            return false;
+        }
+
+        // Verify the user is actually logged in — don't save a session from
+        // the signin page.
+        var url = _page.Url;
+        if (url.Contains("/signin", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        await StorageStateHelper.SaveStorageStateAsync(_context, _credentials.StorageStatePath);
+        return true;
+    }
+
+    /// <summary>
+    /// Closes the browser and releases Playwright resources. After calling this,
+    /// <see cref="EnsureInitializedAsync"/> will re-create the browser on the
+    /// next operation.
+    /// </summary>
+    public async Task CloseBrowserAsync()
+    {
+        if (_page is not null && !_page.IsClosed)
+        {
+            try { await _page.CloseAsync(); } catch { }
+        }
+        _page = null;
+
+        if (_browser is not null && _browser.IsConnected)
+        {
+            try { await _browser.CloseAsync(); } catch { }
+        }
+        _browser = null;
+
+        if (_playwright is not null)
+        {
+            try { _playwright.Dispose(); } catch { }
+        }
+        _playwright = null;
+
+        _context = null;
+        _initialized = false;
+    }
+
+    /// <summary>
+    /// Checks whether a saved session exists on disk.
+    /// </summary>
+    public bool HasSavedSession()
+    {
+        return !string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
+               File.Exists(_credentials.StorageStatePath);
+    }
 
     private async Task EnsureInitializedAsync()
     {
         if (_initialized) return;
 
         _playwright = await Microsoft.Playwright.Playwright.CreateAsync();
-        _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+
+        var launchOptions = new BrowserTypeLaunchOptions
         {
-            Headless = true
-        });
+            Headless = _headless
+        };
+
+        if (_useInstalledEdge)
+        {
+            launchOptions.Channel = "msedge";
+        }
+
+        _browser = await _playwright.Chromium.LaunchAsync(launchOptions);
 
         var contextOptions = new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = 1280, Height = 720 }
         };
 
-        // Reuse a previously saved authenticated session so the password is not
-        // re-entered on every run. Credentials never leave this adapter layer.
         var storageState = StorageStateHelper.LoadStorageState(_credentials?.StorageStatePath);
         if (storageState is not null)
         {
             contextOptions.StorageStatePath = storageState.StorageStatePath;
         }
 
-        var context = await _browser.NewContextAsync(contextOptions);
-        _page = await context.NewPageAsync();
+        _context = await _browser.NewContextAsync(contextOptions);
+        _page = await _context.NewPageAsync();
 
         _initialized = true;
     }
 
     /// <summary>
-    /// Best-effort authentication using configured credentials. The AI orchestrator
-    /// never sees the username or password; they are only used here inside the
-    /// store-adapter layer. If a storage-state session is already active, nothing
-    /// is done.
+    /// Ensures the browser is authenticated. Returns true if a saved session
+    /// exists and loads it. Returns false if no saved session exists — the user
+    /// must call <see cref="LaunchLoginBrowserAsync"/> and
+    /// <see cref="SaveSessionAsync"/> manually.
+    /// If a saved session exists but appears expired (e.g. redirected back to
+    /// /signin), the invalid session file is cleared and false is returned.
     /// </summary>
-    private async Task EnsureAuthenticatedAsync(WholeFoodsCredentials? credentialsOverride = null)
+    private async Task<bool> EnsureAuthenticatedAsync()
     {
-        var creds = credentialsOverride ?? _credentials;
-
-        if (creds is null ||
-            (string.IsNullOrEmpty(creds.Username) && string.IsNullOrEmpty(creds.Password)))
+        if (!string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
+            File.Exists(_credentials.StorageStatePath))
         {
-            return;
-        }
-
-        if (!string.IsNullOrEmpty(creds.StorageStatePath) &&
-            File.Exists(creds.StorageStatePath))
-        {
-            return;
-        }
-
-        try
-        {
-            if (_page is null) return;
-
-            await _page.GotoAsync($"{_baseUrl}/signin", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-
-            var email = _page.Locator("input[type='email'], input[name='email'], input[id*='email' i]").First;
-            var password = _page.Locator("input[type='password'], input[name='password'], input[id*='password' i]").First;
-
-            if (await email.CountAsync() > 0 && await password.CountAsync() > 0)
+            if (_page is not null)
             {
-                await email.FillAsync(creds.Username!);
-                await password.FillAsync(creds.Password!);
-
-                var submit = _page.Locator("button:has-text('Sign in'), button[type='submit'], input[type='submit']").First;
-                if (await submit.CountAsync() > 0)
+                var url = _page.Url;
+                if (url.Contains("/signin", StringComparison.OrdinalIgnoreCase))
                 {
-                    await submit.ClickAsync();
-                    await _page.WaitForTimeoutAsync(2000);
-                }
-
-                // Save the session so the password isn't needed again.
-                if (!string.IsNullOrEmpty(creds.StorageStatePath))
-                {
-                    var context = _page.Context;
-                    if (context is not null)
-                    {
-                        await StorageStateHelper.SaveStorageStateAsync(context, creds.StorageStatePath);
-                    }
+                    try { File.Delete(_credentials.StorageStatePath); } catch { }
+                    return false;
                 }
             }
+            return true;
         }
-        catch { /* best-effort only; AddToCartAsync surfaces a clear error if needed */ }
+
+        return false;
     }
 
-    /// <summary>
-    /// One-time login with credentials provided at runtime (e.g., from the login dialog).
-    /// The password is not stored — only the resulting browser session is saved.
-    /// </summary>
-    public async Task LoginWithCredentialsAsync(string username, string password)
+    public async Task LoginAsync()
     {
-        await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
+    }
 
-        var tempCreds = new WholeFoodsCredentials
-        {
-            Username = username,
-            Password = password,
-            StorageStatePath = _credentials?.StorageStatePath
-        };
-
-        await EnsureAuthenticatedAsync(tempCreds);
+    public Task<bool> LoginWithCredentialsAsync(string username, string password)
+    {
+        throw new NotSupportedException(
+            "Whole Foods does not support credential-based login. Use LaunchLoginBrowserAsync " +
+            "to open Edge for manual login, then SaveSessionAsync to persist the session.");
     }
 
     public async Task<SearchResult> SearchAsync(string query)
     {
         await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {
@@ -155,7 +243,6 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
 
         await _page.WaitForTimeoutAsync(8000);
 
-        // Close any login prompt that might be blocking
         try
         {
             var closeBtn = _page.Locator("[data-testid='close-btn'], button:has-text('Close')");
@@ -165,11 +252,15 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                 await _page.WaitForTimeoutAsync(1000);
             }
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"Whole Foods search error: {ex.Message}");
+#endif
+        }
 
         var products = new List<Product>();
 
-        // Extract products from data-card-context-json attributes
         var contextElements = _page.Locator("[data-card-context-json]");
         var contextCount = await contextElements.CountAsync();
 
@@ -186,10 +277,14 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                     products.Add(product);
                 }
             }
-            catch { /* skip malformed entries */ }
+            catch (Exception ex)
+            {
+#if DEBUG
+                Log($"Whole Foods product loop error: {ex.Message}");
+#endif
+            }
         }
 
-        // If no products from context JSON, try extracting from visible text
         if (products.Count == 0)
         {
             products = await ExtractProductsFromTextAsync(query);
@@ -208,29 +303,20 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
     {
         try
         {
-            // Extract content-id from link parameters
             var contentIdMatch = Regex.Match(json, "\"content-id\\\":\\s*\\\"([^\\\"]+)\\\"");
             if (!contentIdMatch.Success) return null;
 
             var contentId = contentIdMatch.Groups[1].Value;
 
-            // Extract product name
             var titleMatch = Regex.Match(json, "\"title\\\":\\s*\\\"([^\\\"]+)\\\"");
             var name = titleMatch.Success ? titleMatch.Groups[1].Value : "Unknown Product";
-
-            // Check if product name is relevant to the query
-            if (!name.ToLowerInvariant().Contains(query.ToLowerInvariant()) &&
-                !query.ToLowerInvariant().Contains(name.ToLowerInvariant().Split(' ')[0]))
-            {
-                // Still include it - it's a search result from the store
-            }
 
             return new Product
             {
                 ProductId = $"wf-{contentId.GetHashCode():X8}",
                 Name = name,
                 Category = "Grocery",
-                Price = 0, // Price not in context JSON
+                Price = 0,
                 InStock = true,
                 StoreSku = contentId
             };
@@ -259,7 +345,6 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
 
                 if (IsNavigationText(line)) continue;
 
-                // Check if this line is a price
                 var priceMatch = Regex.Match(line, @"^\$(\d+\.\d{2})$");
                 if (priceMatch.Success)
                 {
@@ -281,14 +366,18 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                     continue;
                 }
 
-                // Potential product name
                 if (currentName == null && !IsNavigationText(line) && !IsPriceText(line) && line.Length > 3)
                 {
                     currentName = line;
                 }
             }
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"Whole Foods ExtractProductsFromTextAsync error: {ex.Message}");
+#endif
+        }
 
         return products;
     }
@@ -357,7 +446,6 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
 
         try
         {
-            // Try to find add to cart button
             var addToCartButtons = _page.Locator("button.add-to-cart-btn, [data-testid*='add-to-cart' i], button:has-text('Add to cart')");
             var count = await addToCartButtons.CountAsync();
 
@@ -375,7 +463,6 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
             await addToCartButtons.First.ClickAsync();
             await _page.WaitForTimeoutAsync(2000);
 
-            // Check if login is required
             var loginPrompt = _page.Locator("[data-testid='login-prompt'], h1:has-text('Sign in'), h2:has-text('Sign in')");
             if (await loginPrompt.CountAsync() > 0)
             {
@@ -415,6 +502,7 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
     public async Task<CartSummary> GetCartAsync()
     {
         await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
 
         if (_page is null)
         {
@@ -449,7 +537,12 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                         UnitPrice = price
                     });
                 }
-                catch { /* skip */ }
+                catch (Exception ex)
+                {
+#if DEBUG
+                    Log($"Whole Foods GetCartAsync item {i} error: {ex.Message}");
+#endif
+                }
             }
 
             return new CartSummary
@@ -458,8 +551,11 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                 Items = items
             };
         }
-        catch
+        catch (Exception ex)
         {
+#if DEBUG
+            Log($"Whole Foods GetCartAsync error: {ex.Message}");
+#endif
             return new CartSummary { Store = _storeName, Items = new() };
         }
     }
@@ -481,22 +577,16 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                 await clearBtn.First.ClickAsync();
             }
         }
-        catch { /* ignore */ }
+        catch (Exception ex)
+        {
+#if DEBUG
+            Log($"Whole Foods ClearCartAsync error: {ex.Message}");
+#endif
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (_page is not null && !_page.IsClosed)
-        {
-            try { await _page.CloseAsync(); } catch { }
-        }
-        if (_browser is not null && _browser.IsConnected)
-        {
-            try { await _browser.CloseAsync(); } catch { }
-        }
-        if (_playwright is not null)
-        {
-            try { _playwright.Dispose(); } catch { }
-        }
+        await CloseBrowserAsync();
     }
 }

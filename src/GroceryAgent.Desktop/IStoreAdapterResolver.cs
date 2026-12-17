@@ -1,4 +1,3 @@
-using System.IO;
 using Microsoft.Extensions.DependencyInjection;
 using GroceryAgent.Contracts;
 using GroceryAgent.StoreAdapters;
@@ -40,12 +39,12 @@ public class StoreAdapterResolver : IStoreAdapterResolver
 
     public bool HasSavedSession(string storeName)
     {
-        var path = storeName switch
+        var adapter = GetAdapter(storeName);
+        return adapter switch
         {
-            "Whole Foods" => _credentials.WholeFoods.StorageStatePath,
-            "Giant Eagle" => _credentials.GiantEagle.StorageStatePath,
-            _ => null
+            WholeFoodsAdapter wf => wf.HasSavedSession(),
+            GiantEagleAdapter ge => ge.HasSavedSession(),
+            _ => false
         };
-        return !string.IsNullOrEmpty(path) && File.Exists(path);
     }
 }
