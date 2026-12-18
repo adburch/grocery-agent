@@ -192,6 +192,18 @@ public class AgentOrchestrator
         // Step 6: Get final cart summary
         var cartSummary = await adapter.GetCartAsync();
 
+        // Sync actual prices from cart items to ItemMatch objects (match by product name)
+        foreach (var item in matchedItems)
+        {
+            var cartItem = cartSummary.Items.FirstOrDefault(c => c.ProductName == item.MatchedProductName);
+            if (cartItem is not null && cartItem.UnitPrice > 0)
+            {
+                Console.WriteLine($"[Orchestrator] Syncing price for '{item.MatchedProductName}': {item.Price} -> {cartItem.UnitPrice}");
+                item.Price = cartItem.UnitPrice;
+                item.Quantity = cartItem.Quantity;
+            }
+        }
+
         return new CartResponse
         {
             AddedItems = matchedItems,

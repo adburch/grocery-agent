@@ -848,6 +848,68 @@ public class GiantEagleAdapter : IStoreAdapter, IAsyncDisposable
         }
     }
 
+    public async Task<CartResult> RemoveFromCartAsync(string productId)
+    {
+        Log($"RemoveFromCartAsync: called productId='{productId}'");
+        await EnsureInitializedAsync();
+        await EnsureAuthenticatedAsync();
+
+        if (_page is null)
+        {
+            Log("RemoveFromCartAsync: page is null, returning failure");
+            return new CartResult
+            {
+                Success = false,
+                ProductId = productId,
+                ErrorMessage = "Browser not available."
+            };
+        }
+
+        try
+        {
+            await _page.GotoAsync($"{_baseUrl}/cart", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await _page.WaitForTimeoutAsync(3000);
+            Log("RemoveFromCartAsync: navigated to cart page");
+
+            // Look for remove buttons associated with cart items
+            var removeButtons = _page.Locator("button:has-text('Remove'), [data-testid*='remove' i], [class*='remove-item' i], button:has-text('Delete')");
+            var count = await removeButtons.CountAsync();
+            Log($"RemoveFromCartAsync: found {count} remove buttons");
+
+            if (count == 0)
+            {
+                Log($"RemoveFromCartAsync: no remove buttons found for productId='{productId}'");
+                return new CartResult
+                {
+                    Success = false,
+                    ProductId = productId,
+                    ErrorMessage = "No remove button found on cart page."
+                };
+            }
+
+            await removeButtons.First.ClickAsync();
+            Log($"RemoveFromCartAsync: clicked remove button for productId='{productId}'");
+            await _page.WaitForTimeoutAsync(2000);
+
+            return new CartResult
+            {
+                Success = true,
+                ProductId = productId,
+                Cart = await GetCartAsync()
+            };
+        }
+        catch (Exception ex)
+        {
+            Log($"RemoveFromCartAsync: exception for productId='{productId}': {ex.Message}");
+            return new CartResult
+            {
+                Success = false,
+                ProductId = productId,
+                ErrorMessage = ex.Message
+            };
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await CloseBrowserAsync();

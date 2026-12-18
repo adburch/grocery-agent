@@ -232,6 +232,56 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ResetForm();
     }
 
+    private async void QuantityTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox textBox || textBox.DataContext is not ItemMatch item)
+            return;
+
+        if (!int.TryParse(textBox.Text, out var newQuantity) || newQuantity < 1)
+            return;
+
+        item.Quantity = newQuantity;
+
+        // Update Giant Eagle cart if applicable
+        if (_currentAdapter is GiantEagleAdapter geAdapter)
+        {
+            try
+            {
+                await geAdapter.AddToCartAsync(item.MatchedProductId, newQuantity);
+            }
+            catch { /* ignore adapter errors */ }
+        }
+
+        // Recalculate total from store cart
+        try
+        {
+            var cartSummary = await _currentAdapter.GetCartAsync();
+            CartTotal = cartSummary.Total;
+        }
+        catch { /* ignore */ }
+
+        ItemsList.Items.Refresh();
+    }
+
+    private async void RemoveButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.DataContext is not ItemMatch item)
+            return;
+
+        // Remove from Giant Eagle cart
+        if (_currentAdapter is GiantEagleAdapter geAdapter)
+        {
+            try
+            {
+                await geAdapter.RemoveFromCartAsync(item.MatchedProductId);
+            }
+            catch { /* ignore adapter errors */ }
+        }
+
+        MatchedItems.Remove(item);
+        CartTotal = MatchedItems.Sum(i => i.LineTotal);
+    }
+
     private void ResetForm()
     {
         InputBorder.Visibility = Visibility.Visible;
