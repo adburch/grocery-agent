@@ -182,6 +182,95 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
                File.Exists(_credentials.StorageStatePath);
     }
 
+    /// <summary>
+    /// Clears the saved session file so the user must re-authenticate.
+    /// Called when session expiry is detected.
+    /// </summary>
+    public void ClearSavedSession()
+    {
+        if (!string.IsNullOrEmpty(_credentials?.StorageStatePath) &&
+            File.Exists(_credentials.StorageStatePath))
+        {
+            Log($"ClearSavedSession: deleting session file at {_credentials.StorageStatePath}");
+            try
+            {
+                File.Delete(_credentials.StorageStatePath);
+            }
+            catch { /* ignore delete errors */ }
+        }
+    }
+
+    /// <summary>
+    /// Validates whether the current browser session is still authenticated
+    /// by checking if the page shows logged-in indicators or a login prompt.
+    /// Returns true if authenticated, false if session appears expired.
+    /// </summary>
+    public async Task<bool> ValidateSessionAsync()
+    {
+        Log("ValidateSessionAsync: called");
+        if (_page is null)
+        {
+            Log("ValidateSessionAsync: page is null, session not valid");
+            return false;
+        }
+
+        var url = _page.Url;
+        Log($"ValidateSessionAsync: current URL={url}");
+
+        if (url.Contains("/signin", StringComparison.OrdinalIgnoreCase))
+        {
+            Log("ValidateSessionAsync: on /signin page, session expired");
+            ClearSavedSession();
+            return false;
+        }
+
+        // Look for logged-in indicators (sign out link/button)
+        try
+        {
+            var signOutSelectors = new[]
+            {
+                "a:has-text('Sign out')",
+                "button:has-text('Sign out')",
+                "[data-testid*='sign-out' i]",
+                "[data-testid*='signout' i]",
+                "a:has-text('Log out')",
+                "button:has-text('Log out')"
+            };
+
+            foreach (var sel in signOutSelectors)
+            {
+                try
+                {
+                    var loc = _page.Locator(sel);
+                    if (await loc.CountAsync() > 0)
+                    {
+                        Log("ValidateSessionAsync: found sign-out indicator, session is valid");
+                        return true;
+                    }
+                }
+                catch { /* skip selectors that fail to parse */ }
+            }
+        }
+        catch { /* ignore */ }
+
+        // Check if login form is present (indicates not logged in)
+        try
+        {
+            var loginInputs = _page.Locator("input[type='email'], input[type='password'], input[name*='email' i], input[name*='password' i]");
+            var loginCount = await loginInputs.CountAsync();
+            if (loginCount > 0)
+            {
+                Log($"ValidateSessionAsync: {loginCount} login input(s) found, session expired");
+                ClearSavedSession();
+                return false;
+            }
+        }
+        catch { /* ignore */ }
+
+        Log("ValidateSessionAsync: no clear sign-out indicator or login form found, assuming session may still be valid");
+        return true;
+    }
+
     private async Task EnsureInitializedAsync()
     {
         if (_initialized) return;
@@ -262,9 +351,18 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
         await EnsureInitializedAsync();
         await EnsureAuthenticatedAsync();
 
-        if (_page is null)
+        // Validate the session is still active before searching
+        bool sessionValid = await ValidateSessionAsync();
+        if (!sessionValid)
         {
-            return new SearchResult { Query = query, Store = _storeName, Products = new(), TotalCount = 0 };
+            Log($"Whole Foods SearchAsync: session expired, returning empty result");
+            return new SearchResult
+            {
+                Query = query,
+                Store = _storeName,
+                Products = new(),
+                TotalCount = 0
+            };
         }
 
         var searchUrl = $"{_baseUrl}/alm/storefront?almBrandId={_almBrandId}&text={Uri.EscapeDataString(query)}";
@@ -469,6 +567,20 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
         await EnsureInitializedAsync();
         await EnsureAuthenticatedAsync();
 
+        // Validate the session is still active before adding to cart
+        bool sessionValid = await ValidateSessionAsync();
+        if (!sessionValid)
+        {
+            Log("Whole Foods AddToCartAsync: session expired, returning failure");
+            return new CartResult
+            {
+                Success = false,
+                ProductId = productId,
+                Quantity = quantity,
+                ErrorMessage = "Session expired. Please log in again."
+            };
+        }
+
         if (_page is null)
         {
             return new CartResult
@@ -539,6 +651,14 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
     {
         await EnsureInitializedAsync();
         await EnsureAuthenticatedAsync();
+
+        // Validate the session is still active before accessing cart
+        bool sessionValid = await ValidateSessionAsync();
+        if (!sessionValid)
+        {
+            Log("Whole Foods GetCartAsync: session expired, returning empty cart");
+            return new CartSummary { Store = _storeName, Items = new() };
+        }
 
         if (_page is null)
         {

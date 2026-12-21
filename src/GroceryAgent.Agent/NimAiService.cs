@@ -1,5 +1,7 @@
 using GroceryAgent.Contracts;
 using Microsoft.SemanticKernel;
+using System;
+using System.IO;
 
 namespace GroceryAgent.Agent;
 
@@ -10,6 +12,8 @@ namespace GroceryAgent.Agent;
 public class NimAiService : IAiService
 {
     private const int MaxAllowedQuantity = 50;
+
+    private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "groceryagent-ai-debug.log");
 
     private readonly NimSettings _settings;
     private readonly Kernel? _kernel;
@@ -34,10 +38,24 @@ public class NimAiService : IAiService
 
     public bool IsConfigured => _kernel is not null && !string.IsNullOrEmpty(_settings.ApiKey);
 
+    private static void Log(string message)
+    {
+#if DEBUG
+        try
+        {
+            File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { /* ignore logging failures */ }
+#endif
+    }
+
     public async Task<List<string>> ParseShoppingItemsAsync(string userInput)
     {
+        Log($"[NimAiService] ParseShoppingItemsAsync: input='{userInput}'");
+
         if (_kernel is null)
         {
+            Log("[NimAiService] Kernel not configured, falling back to deterministic line splitting");
             return userInput
                 .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(i => !string.IsNullOrWhiteSpace(i))
@@ -51,20 +69,28 @@ public class NimAiService : IAiService
                 $"Return one item per line, no numbering, no bullets, no extra text.\n\n" +
                 $"User request: {SanitizeForPrompt(userInput)}";
 
+            Log($"[NimAiService] Sending prompt to AI for item parsing (length={prompt.Length})");
+
             var response = await _kernel.InvokePromptAsync(prompt);
             var text = response.ToString() ?? string.Empty;
 
-            return text
+            Log($"[NimAiService] AI response for item parsing: '{text}'");
+
+            var items = text
                 .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(i => !string.IsNullOrWhiteSpace(i))
                 .Select(i => StripListMarkers(i.Trim()))
                 .Where(i => !string.IsNullOrWhiteSpace(i))
                 .ToList();
+
+            Log($"[NimAiService] Parsed {items.Count} items: {string.Join(", ", items)}");
+            return items;
         }
         catch (Exception)
         {
             // AI unavailable — fall back to deterministic line splitting.
             // Do not log the exception message as it may contain the API key.
+            Log("[NimAiService] AI call failed for item parsing, falling back to deterministic line splitting");
             return userInput
                 .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(i => !string.IsNullOrWhiteSpace(i))
@@ -78,8 +104,17 @@ public class NimAiService : IAiService
         List<Product> candidates,
         Product? deterministicBestMatch)
     {
-        if (_kernel is null || candidates.Count == 0)
+        Log($"[NimAiService] SelectBestProductAsync: query='{query}', desiredQuantity={desiredQuantity}, candidates={candidates.Count}");
+
+        if (_kernel is null)
         {
+            Log("[NimAiService] Kernel not configured, returning null (deterministic fallback will be used)");
+            return null;
+        }
+
+        if (candidates.Count == 0)
+        {
+            Log("[NimAiService] No candidates provided, returning null");
             return null;
         }
 
@@ -112,15 +147,32 @@ public class NimAiService : IAiService
                 $"   QUANTITY: <number>\n" +
                 $"   REASONING: <brief explanation>";
 
+            Log($"[NimAiService] Sending prompt to AI for product selection (length={prompt.Length})");
+            Log($"[NimAiService]   query='{query}' safeQuantity={safeQuantity} candidateCount={candidates.Count}");
+
             var response = await _kernel.InvokePromptAsync(prompt);
             var text = response.ToString() ?? string.Empty;
 
-            return ParseProductSelection(text, candidates);
+            Log($"[NimAiService] AI raw response: '{text}'");
+
+            var result = ParseProductSelection(text, candidates);
+
+            if (result is null)
+            {
+                Log("[NimAiService] AI returned no selection (null or NONE), deterministic fallback will be used");
+            }
+            else
+            {
+                Log($"[NimAiService] AI selection: '{result.ProductName}' quantity={result.Quantity} reasoning='{result.Reasoning}'");
+            }
+
+            return result;
         }
         catch (Exception)
         {
             // AI unavailable — fall back to deterministic selection.
             // Do not log the exception message as it may contain the API key.
+            Log("[NimAiService] AI call failed for product selection, deterministic fallback will be used");
             return null;
         }
     }
@@ -138,6 +190,7 @@ public class NimAiService : IAiService
             if (line.StartsWith("SELECT:", StringComparison.OrdinalIgnoreCase))
             {
                 selectedName = line.Substring("SELECT:".Length).Trim();
+                Log($"[NimAiService] Parsed SELECT: '{selectedName}'");
             }
             else if (line.StartsWith("QUANTITY:", StringComparison.OrdinalIgnoreCase))
             {
@@ -145,16 +198,19 @@ public class NimAiService : IAiService
                 if (int.TryParse(qtyText, out var qty) && qty > 0)
                 {
                     quantity = Math.Clamp(qty, 1, MaxAllowedQuantity);
+                    Log($"[NimAiService] Parsed QUANTITY: {quantity}");
                 }
             }
             else if (line.StartsWith("REASONING:", StringComparison.OrdinalIgnoreCase))
             {
                 reasoning = line.Substring("REASONING:".Length).Trim();
+                Log($"[NimAiService] Parsed REASONING: '{reasoning}'");
             }
         }
 
         if (string.IsNullOrEmpty(selectedName) || selectedName.Equals("NONE", StringComparison.OrdinalIgnoreCase))
         {
+            Log("[NimAiService] No valid SELECT found in AI response or NONE returned");
             return null;
         }
 
@@ -163,6 +219,7 @@ public class NimAiService : IAiService
 
         if (matched is null)
         {
+            Log($"[NimAiService] AI selected '{selectedName}' but no matching product found in candidates");
             return null;
         }
 

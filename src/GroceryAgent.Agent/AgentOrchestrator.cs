@@ -1,21 +1,41 @@
 using GroceryAgent.Contracts;
+using System.IO;
 using System.Text.RegularExpressions;
 
 namespace GroceryAgent.Agent;
 
 public class AgentOrchestrator
 {
-    private readonly IStoreAdapterResolver _storeAdapterResolver;
-    private readonly IAiService? _aiService;
+    private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "groceryagent-ai-debug.log");
 
-    public AgentOrchestrator(IStoreAdapterResolver storeAdapterResolver, IAiService? aiService = null)
+    private readonly IStoreAdapterResolver _storeAdapterResolver;
+    private readonly IAiService _aiService;
+
+    public AgentOrchestrator(IStoreAdapterResolver storeAdapterResolver, IAiService aiService)
     {
         _storeAdapterResolver = storeAdapterResolver;
         _aiService = aiService;
     }
 
+    private static void Log(string message)
+    {
+#if DEBUG
+        try
+        {
+            File.AppendAllText(LogPath, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
+        }
+        catch { /* ignore logging failures */ }
+#endif
+    }
+
     public async Task<CartResponse> ProcessShoppingListAsync(string[] items, string store)
     {
+        Log($"[Orchestrator] ProcessShoppingListAsync: store='{store}', items={items.Length}");
+        foreach (var item in items)
+        {
+            Log($"[Orchestrator]   item: '{item}'");
+        }
+
         var adapter = _storeAdapterResolver.GetAdapter(store);
         var matchedItems = new List<ItemMatch>();
         decimal total = 0;
@@ -30,6 +50,7 @@ public class AgentOrchestrator
             }
         }
 
+        Log($"[Orchestrator] ProcessShoppingListAsync complete: matched={matchedItems.Count}, total={total:C}");
         return await BuildCartResponseAsync(adapter, matchedItems, total);
     }
 
@@ -40,6 +61,7 @@ public class AgentOrchestrator
     /// </summary>
     public async Task<CartResponse> RetryWithFeedbackAsync(List<ItemMatch> itemsWithFeedback, string store)
     {
+        Log($"[Orchestrator] RetryWithFeedbackAsync: store='{store}', items={itemsWithFeedback.Count}");
         var adapter = _storeAdapterResolver.GetAdapter(store);
 
         // Clear the previous cart so we rebuild from scratch
@@ -55,6 +77,8 @@ public class AgentOrchestrator
                 ? itemMatch.Query
                 : $"{itemMatch.Query} {itemMatch.Feedback.Trim()}";
 
+            Log($"[Orchestrator] Retry item: original='{itemMatch.Query}' feedback='{itemMatch.Feedback}' retryQuery='{retryQuery}'");
+
             var retried = await ProcessSingleItemAsync(adapter, retryQuery);
 
             // Preserve the original query and feedback on the result
@@ -68,6 +92,7 @@ public class AgentOrchestrator
             }
         }
 
+        Log($"[Orchestrator] RetryWithFeedbackAsync complete: matched={matchedItems.Count}, total={total:C}");
         return await BuildCartResponseAsync(adapter, matchedItems, total);
     }
 
@@ -76,14 +101,15 @@ public class AgentOrchestrator
         // Parse quantity from the query (e.g., "2 loaves of wheat bread" → quantity=2, cleanedQuery="wheat bread")
         var (cleanedQuery, quantity) = ParseQuantity(itemQuery);
 
-        Console.WriteLine($"[Orchestrator] Processing: raw='{itemQuery}' cleaned='{cleanedQuery}' quantity={quantity}");
+        Log($"[Orchestrator] Processing: raw='{itemQuery}' cleaned='{cleanedQuery}' quantity={quantity}");
 
         // Step 1: Search the store for this item (using cleaned query without quantity words)
+        Log($"[Orchestrator] Calling adapter.SearchAsync('{cleanedQuery}')");
         var searchResult = await adapter.SearchAsync(cleanedQuery);
 
         if (searchResult.Products.Count == 0)
         {
-            Console.WriteLine($"[Orchestrator] No products found for cleaned query='{cleanedQuery}'");
+            Log($"[Orchestrator] No products found for cleaned query='{cleanedQuery}'");
             return new ItemMatch
             {
                 Query = itemQuery,
@@ -96,14 +122,75 @@ public class AgentOrchestrator
             };
         }
 
-        Console.WriteLine($"[Orchestrator] Found {searchResult.Products.Count} products for '{cleanedQuery}'");
-
-        // Step 2: Get deterministic best match as input to the AI
-        var deterministicBestMatch = SelectBestMatch(cleanedQuery, searchResult.Products);
-
-        if (deterministicBestMatch is null)
+        Log($"[Orchestrator] Found {searchResult.Products.Count} products for '{cleanedQuery}'");
+        foreach (var p in searchResult.Products)
         {
-            Console.WriteLine($"[Orchestrator] No deterministic match for '{cleanedQuery}'");
+            Log($"[Orchestrator]   candidate: '{p.Name}' price={p.Price:F2} inStock={p.InStock} id={p.ProductId}");
+        }
+
+        // Step 2: Ask the AI to select the best product from candidates
+        ProductSelection? aiSelection = null;
+        bool aiSelected = false;
+
+        if (_aiService.IsConfigured)
+        {
+            Log($"[Orchestrator] AI service configured, asking AI to select best product for '{cleanedQuery}'");
+            var candidateSummary = string.Join("; ", searchResult.Products.Select(p => $"'{p.Name}' (${p.Price:F2})"));
+            Log($"[Orchestrator]   candidates sent to AI: {candidateSummary}");
+
+            aiSelection = await _aiService.SelectBestProductAsync(
+                cleanedQuery,
+                quantity,
+                searchResult.Products,
+                deterministicBestMatch: null);
+
+            if (aiSelection is not null)
+            {
+                aiSelected = true;
+                Log($"[Orchestrator] AI selected: '{aiSelection.ProductName}' quantity={aiSelection.Quantity} reasoning='{aiSelection.Reasoning}'");
+            }
+            else
+            {
+                Log($"[Orchestrator] AI returned no selection (unavailable or NONE), falling back to deterministic scoring");
+            }
+        }
+        else
+        {
+            Log($"[Orchestrator] AI service not configured, falling back to deterministic scoring");
+        }
+
+        // Step 3: Fallback to deterministic scoring if AI didn't select
+        Product? selectedProduct;
+        int selectedQuantity;
+
+        if (aiSelected && aiSelection is not null)
+        {
+            selectedProduct = searchResult.Products.FirstOrDefault(p => p.ProductId == aiSelection.ProductId);
+            if (selectedProduct is null)
+            {
+                Log($"[Orchestrator] AI selected product ID '{aiSelection.ProductId}' not found in candidates, falling back to deterministic");
+                selectedProduct = SelectBestMatch(cleanedQuery, searchResult.Products);
+                selectedQuantity = quantity;
+                aiSelected = false;
+            }
+            else
+            {
+                selectedQuantity = aiSelection.Quantity;
+            }
+        }
+        else
+        {
+            selectedProduct = SelectBestMatch(cleanedQuery, searchResult.Products);
+            selectedQuantity = quantity;
+            if (selectedProduct is not null)
+            {
+                Log($"[Orchestrator] Deterministic selected: '{selectedProduct.Name}' quantity={selectedQuantity}");
+            }
+        }
+
+        if (selectedProduct is null)
+        {
+            Log($"[Orchestrator] No deterministic match for '{cleanedQuery}'");
             return new ItemMatch
             {
                 Query = itemQuery,
@@ -116,9 +203,9 @@ public class AgentOrchestrator
             };
         }
 
-        if (!deterministicBestMatch.InStock)
+        if (!selectedProduct.InStock)
         {
-            Console.WriteLine($"[Orchestrator] Deterministic match '{deterministicBestMatch.Name}' is out of stock");
+            Log($"[Orchestrator] Selected product '{selectedProduct.Name}' is out of stock");
             return new ItemMatch
             {
                 Query = itemQuery,
@@ -127,53 +214,31 @@ public class AgentOrchestrator
                 Price = 0,
                 Confidence = 0,
                 InStock = false,
-                Quantity = quantity
+                Quantity = selectedQuantity
             };
         }
 
-        Console.WriteLine($"[Orchestrator] Deterministic match: '{deterministicBestMatch.Name}' score-based selection");
+        Log($"[Orchestrator] Final selection: '{selectedProduct.Name}' price={selectedProduct.Price:F2} quantity={selectedQuantity}");
 
-        // Step 3: Let the AI select the best product (with quantity validation)
-        // The deterministic match is passed as context/hint, but the AI decides.
-        ProductSelection? aiSelection = null;
-
-        if (_aiService is not null && _aiService.IsConfigured)
-        {
-            aiSelection = await _aiService.SelectBestProductAsync(
-                cleanedQuery,
-                quantity,
-                searchResult.Products,
-                deterministicBestMatch);
-        }
-
-        // Step 4: Use AI selection if available, otherwise fall back to deterministic
-        var selectedProduct = aiSelection is not null
-            ? searchResult.Products.FirstOrDefault(p => p.ProductId == aiSelection.ProductId) ?? deterministicBestMatch
-            : deterministicBestMatch;
-
-        var selectedQuantity = aiSelection?.Quantity ?? quantity;
-
-        Console.WriteLine($"[Orchestrator] Selected: '{selectedProduct.Name}' quantity={selectedQuantity}");
-
-        // Step 5: Add to cart with AI-validated quantity
+        // Step 4: Add to cart with selected quantity
         var cartResult = await adapter.AddToCartAsync(selectedProduct.ProductId, selectedQuantity);
 
         if (!cartResult.Success)
         {
-            Console.WriteLine($"[Orchestrator] Add to cart failed for '{selectedProduct.Name}': {cartResult.ErrorMessage}");
+            Log($"[Orchestrator] Add to cart failed for '{selectedProduct.Name}': {cartResult.ErrorMessage}");
             return new ItemMatch
             {
                 Query = itemQuery,
                 MatchedProductId = selectedProduct.ProductId,
                 MatchedProductName = selectedProduct.Name,
                 Price = selectedProduct.Price,
-                Confidence = 0,
+                Confidence = aiSelected ? 0.8f : CalculateConfidence(cleanedQuery, selectedProduct),
                 InStock = false,
                 Quantity = selectedQuantity
             };
         }
 
-        Console.WriteLine($"[Orchestrator] Add to cart succeeded for '{selectedProduct.Name}' quantity={selectedQuantity}");
+        Log($"[Orchestrator] Add to cart succeeded for '{selectedProduct.Name}' quantity={selectedQuantity}");
 
         return new ItemMatch
         {
@@ -181,7 +246,7 @@ public class AgentOrchestrator
             MatchedProductId = selectedProduct.ProductId,
             MatchedProductName = selectedProduct.Name,
             Price = selectedProduct.Price,
-            Confidence = CalculateConfidence(cleanedQuery, selectedProduct),
+            Confidence = aiSelected ? 0.9f : CalculateConfidence(cleanedQuery, selectedProduct),
             InStock = true,
             Quantity = selectedQuantity
         };
@@ -190,7 +255,9 @@ public class AgentOrchestrator
     private async Task<CartResponse> BuildCartResponseAsync(IStoreAdapter adapter, List<ItemMatch> matchedItems, decimal total)
     {
         // Step 6: Get final cart summary
+        Log($"[Orchestrator] BuildCartResponseAsync: calling adapter.GetCartAsync()");
         var cartSummary = await adapter.GetCartAsync();
+        Log($"[Orchestrator] BuildCartResponseAsync: cart has {cartSummary.Items.Count} items, total={cartSummary.Total:C}");
 
         // Sync actual prices from cart items to ItemMatch objects (match by product name)
         foreach (var item in matchedItems)
@@ -198,7 +265,7 @@ public class AgentOrchestrator
             var cartItem = cartSummary.Items.FirstOrDefault(c => c.ProductName == item.MatchedProductName);
             if (cartItem is not null && cartItem.UnitPrice > 0)
             {
-                Console.WriteLine($"[Orchestrator] Syncing price for '{item.MatchedProductName}': {item.Price} -> {cartItem.UnitPrice}");
+                Log($"[Orchestrator] Syncing price for '{item.MatchedProductName}': {item.Price:F2} -> {cartItem.UnitPrice:F2}, quantity: {item.Quantity} -> {cartItem.Quantity}");
                 item.Price = cartItem.UnitPrice;
                 item.Quantity = cartItem.Quantity;
             }
@@ -245,13 +312,25 @@ public class AgentOrchestrator
                 }
             }
 
+            // Strip leading "of " that often follows quantity words
+            // ("2 loaves of bread" → "bread", "1 gallon of milk" → "milk")
+            if (rest.StartsWith("of ", StringComparison.OrdinalIgnoreCase))
+            {
+                rest = rest[3..].Trim();
+            }
+
             return (rest, qty);
         }
 
         // Handle "a dozen" → 12
         if (trimmed.StartsWith("a dozen ", StringComparison.OrdinalIgnoreCase))
         {
-            return (trimmed["a dozen ".Length..].Trim(), 12);
+            var rest = trimmed["a dozen ".Length..].Trim();
+            if (rest.StartsWith("of ", StringComparison.OrdinalIgnoreCase))
+            {
+                rest = rest[3..].Trim();
+            }
+            return (rest, 12);
         }
 
         return (trimmed, 1);

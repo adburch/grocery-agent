@@ -14,7 +14,30 @@ public class AgentOrchestratorTests
     public AgentOrchestratorTests()
     {
         var resolver = new TestStoreAdapterResolver(_adapter);
-        _orchestrator = new AgentOrchestrator(resolver);
+        var aiService = new NullAiService();
+        _orchestrator = new AgentOrchestrator(resolver, aiService);
+    }
+
+    private sealed class NullAiService : IAiService
+    {
+        public Task<List<string>> ParseShoppingItemsAsync(string userInput)
+        {
+            return Task.FromResult(userInput
+                .Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(i => !string.IsNullOrWhiteSpace(i))
+                .ToList());
+        }
+
+        public Task<ProductSelection?> SelectBestProductAsync(
+            string query,
+            int desiredQuantity,
+            List<Product> candidates,
+            Product? deterministicBestMatch)
+        {
+            return Task.FromResult<ProductSelection?>(null);
+        }
+
+        public bool IsConfigured => false;
     }
 
     private sealed class TestStoreAdapterResolver : IStoreAdapterResolver
@@ -213,4 +236,241 @@ public class AgentOrchestratorTests
         var cart = await _adapter.GetCartAsync();
         cart.Store.Should().Be("Dummy Test Store");
     }
+
+    #region Quantity Parsing Tests
+
+    [Fact]
+    public async Task ProcessShoppingListAsync_QuantityPrefix_SetsCartQuantity()
+    {
+        // Arrange
+        var items = new[] { "3 apples" };
+
+        // Act
+        var response = await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(1);
+        response.AddedItems[0].Quantity.Should().Be(3);
+        response.AddedItems[0].MatchedProductName.Should().Be("Organic Gala Apples");
+        response.Total.Should().Be(Math.Round(3 * 2.99m, 2));
+
+        var cart = await _adapter.GetCartAsync();
+        cart.Items.Should().HaveCount(1);
+        cart.Items[0].Quantity.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ProcessShoppingListAsync_QuantityPrefix_WithGallonsWord()
+    {
+        // Arrange
+        var items = new[] { "2 gallons milk" };
+
+        // Act
+        var response = await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(1);
+        response.AddedItems[0].Quantity.Should().Be(2);
+        response.AddedItems[0].MatchedProductName.Should().BeOneOf("Skim Milk", "2% Milk", "Whole Milk");
+        response.Total.Should().Be(Math.Round(2 * response.AddedItems[0].Price, 2));
+    }
+
+    [Fact]
+    public async Task ProcessShoppingListAsync_A_Dozen_Eggs_Pattern()
+    {
+        // Arrange
+        var items = new[] { "a dozen bananas" };
+
+        // Act
+        var response = await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(1);
+        response.AddedItems[0].Quantity.Should().Be(12);
+        response.AddedItems[0].MatchedProductName.Should().Be("Organic Bananas");
+        response.Total.Should().Be(Math.Round(12 * 0.79m, 2));
+    }
+
+    [Fact]
+    public async Task ProcessShoppingListAsync_NoQuantityPrefix_DefaultsToOne()
+    {
+        // Arrange
+        var items = new[] { "bananas" };
+
+        // Act
+        var response = await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(1);
+        response.AddedItems[0].Quantity.Should().Be(1);
+        response.Total.Should().Be(0.79m);
+    }
+
+    [Fact]
+    public async Task ProcessShoppingListAsync_MixedQuantities_CartTotalsCorrectly()
+    {
+        // Arrange
+        var items = new[] { "2 apples", "3 bananas", "carrots" };
+
+        // Act
+        var response = await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(3);
+
+        var apples = response.AddedItems.First(i => i.MatchedProductName == "Organic Gala Apples");
+        apples.Quantity.Should().Be(2);
+
+        var bananas = response.AddedItems.First(i => i.MatchedProductName == "Organic Bananas");
+        bananas.Quantity.Should().Be(3);
+
+        var carrots = response.AddedItems.First(i => i.MatchedProductName == "Organic Carrots");
+        carrots.Quantity.Should().Be(1);
+
+        var expectedTotal = Math.Round(apples.Quantity * apples.Price + bananas.Quantity * bananas.Price + carrots.Quantity * carrots.Price, 2);
+        response.Total.Should().Be(expectedTotal);
+    }
+
+    [Fact]
+    public async Task ProcessShoppingListAsync_Quantity_WithOutOfStockItem()
+    {
+        // Arrange
+        var items = new[] { "5 spinach" };
+
+        // Act
+        var response = await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(1);
+        response.AddedItems[0].Quantity.Should().Be(5);
+        response.AddedItems[0].InStock.Should().BeFalse();
+        response.AddedItems[0].MatchedProductName.Should().Be("Out of stock");
+        response.Total.Should().Be(0);
+    }
+
+    #endregion
+
+    #region Product Selection Tests
+
+    [Fact]
+    public void SelectBestMatch_ExactNameMatch_ReturnsHighestScore()
+    {
+        // Arrange
+        var orchestrator = new AgentOrchestrator(new TestStoreAdapterResolver(_adapter), new NullAiService());
+        var products = DummyStoreProducts.Catalog;
+
+        // Act
+        var result = InvokeSelectBestMatch(orchestrator, "Organic Gala Apples", products);
+
+        // Assert
+        result.Should().NotBeNull();
+        result!.ProductId.Should().Be("prod-apples");
+    }
+
+    [Fact]
+    public void SelectBestMatch_NoMatch_ReturnsNull()
+    {
+        // Arrange
+        var orchestrator = new AgentOrchestrator(new TestStoreAdapterResolver(_adapter), new NullAiService());
+        var products = DummyStoreProducts.Catalog;
+
+        // Act
+        var result = InvokeSelectBestMatch(orchestrator, "zzzzzz nonexistent", products);
+
+        // Assert
+        result.Should().BeNull();
+    }
+
+    [Fact]
+    public void ScoreProduct_OutOfStock_PenaltyApplied()
+    {
+        // Arrange
+        var orchestrator = new AgentOrchestrator(new TestStoreAdapterResolver(_adapter), new NullAiService());
+        var spinach = DummyStoreProducts.Catalog.First(p => p.Name == "Organic Baby Spinach");
+
+        // Act
+        var scoreWithStock = InvokeScoreProduct(orchestrator, "spinach", spinach);
+
+        // Temporarily make it in stock to compare
+        var inStockSpinach = new Product
+        {
+            ProductId = spinach.ProductId,
+            Name = spinach.Name,
+            Category = spinach.Category,
+            Price = spinach.Price,
+            InStock = true,
+            StoreSku = spinach.StoreSku
+        };
+        var scoreInStock = InvokeScoreProduct(orchestrator, "spinach", inStockSpinach);
+
+        // Assert: out-of-stock penalty reduces score by 50
+        scoreInStock.Should().Be(scoreWithStock + 50);
+    }
+
+    #endregion
+
+    #region Retry With Feedback Tests
+
+    [Fact]
+    public async Task RetryWithFeedbackAsync_ClearsCartAndRebuilds()
+    {
+        // Arrange
+        var items = new[] { "apples", "bananas" };
+        await _orchestrator.ProcessShoppingListAsync(items, "Whole Foods");
+
+        var cartBefore = await _adapter.GetCartAsync();
+        cartBefore.Items.Should().HaveCount(2);
+
+        // Act - retry with no feedback (empty string) to re-add same items
+        var itemsWithFeedback = new List<ItemMatch>
+        {
+            new ItemMatch
+            {
+                Query = "apples",
+                Feedback = string.Empty,
+                MatchedProductId = "prod-apples",
+                MatchedProductName = "Organic Gala Apples",
+                Price = 2.99m,
+                Quantity = 1
+            },
+            new ItemMatch
+            {
+                Query = "bananas",
+                Feedback = string.Empty,
+                MatchedProductId = "prod-bananas",
+                MatchedProductName = "Organic Bananas",
+                Price = 0.79m,
+                Quantity = 1
+            }
+        };
+
+        var response = await _orchestrator.RetryWithFeedbackAsync(itemsWithFeedback, "Whole Foods");
+
+        // Assert
+        response.AddedItems.Should().HaveCount(2);
+        var cartAfter = await _adapter.GetCartAsync();
+        cartAfter.Items.Should().HaveCount(2); // cart was cleared and rebuilt
+        cartAfter.Items.Select(i => i.ProductName).Should().BeEquivalentTo(
+            "Organic Gala Apples", "Organic Bananas");
+    }
+
+    #endregion
+
+    #region Private Method Invocation Helpers
+
+    private static Product? InvokeSelectBestMatch(AgentOrchestrator orchestrator, string query, List<Product> products)
+    {
+        var method = typeof(AgentOrchestrator).GetMethod("SelectBestMatch",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        return (Product?)method.Invoke(orchestrator, new object[] { query, products })!;
+    }
+
+    private static int InvokeScoreProduct(AgentOrchestrator orchestrator, string query, Product product)
+    {
+        var method = typeof(AgentOrchestrator).GetMethod("ScoreProduct",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        return (int)method.Invoke(orchestrator, new object[] { query, product })!;
+    }
+
+    #endregion
 }

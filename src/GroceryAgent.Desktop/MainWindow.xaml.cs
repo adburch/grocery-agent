@@ -135,6 +135,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
             var response = await _orchestrator.ProcessShoppingListAsync(items, _selectedStore);
 
+            // Check if session expired during the operation (was valid before, now cleared)
+            if (_storeAdapterResolver.HasSavedSession(_selectedStore) == false)
+            {
+                ShowError($"Your {_selectedStore} session has expired. Please log in again.");
+                PromptForLogin(_selectedStore);
+                return;
+            }
+
             MatchedItems.Clear();
             foreach (var item in response.AddedItems)
             {
