@@ -368,6 +368,12 @@ public class WholeFoodsAdapter : IStoreAdapter, IAsyncDisposable
         var searchUrl = $"{_baseUrl}/alm/storefront?almBrandId={_almBrandId}&text={Uri.EscapeDataString(query)}";
         Console.WriteLine($"Whole Foods search: {searchUrl}");
 
+        if (_page is null)
+        {
+            Log("Whole Foods SearchAsync: page is null, returning empty result");
+            return new SearchResult { Query = query, Store = _storeName, Products = new(), TotalCount = 0 };
+        }
+
         var response = await _page.GotoAsync(searchUrl, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
         if (response is not null && response.Status != 200)
         {
